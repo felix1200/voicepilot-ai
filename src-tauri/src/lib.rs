@@ -82,3 +82,42 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running VoicePilot AI");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_commands_are_never_allowed() {
+        let result = evaluate_action_proposal(ActionProposal {
+            action_id: "test-shell".into(),
+            kind: ActionKind::ShellCommand,
+            description: "run something".into(),
+        }).expect("policy evaluation should return a decision");
+        assert!(!result.allowed_for_review);
+        assert!(!result.executable);
+        assert!(result.requires_user_confirmation);
+    }
+
+    #[test]
+    fn supported_proposals_are_review_only() {
+        let result = evaluate_action_proposal(ActionProposal {
+            action_id: "test-file".into(),
+            kind: ActionKind::CreateTextFile,
+            description: "create a draft note".into(),
+        }).expect("policy evaluation should return a decision");
+        assert!(result.allowed_for_review);
+        assert!(!result.executable);
+        assert!(result.requires_user_confirmation);
+    }
+
+    #[test]
+    fn empty_descriptions_are_rejected() {
+        let result = evaluate_action_proposal(ActionProposal {
+            action_id: "test-empty".into(),
+            kind: ActionKind::ReadFile,
+            description: "   ".into(),
+        });
+        assert!(result.is_err());
+    }
+}
