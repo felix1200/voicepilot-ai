@@ -2,30 +2,25 @@
 
 Windows desktop AI agent controlled by voice and natural language.
 
-> Product name is provisional. This repository is the single source of truth for the VoicePilot AI product.
+## Product baseline
 
-## Product decisions
-
-- Windows 10/11 first; macOS and Linux are out of scope for the MVP.
-- Core product: a desktop AI agent that can understand requests, plan tasks, and safely operate supported desktop applications. Basic voice commands are included, but this is not merely a voice-command utility.
-- Local models: unlimited use in the free tier, subject to the user's hardware and local model availability.
-- Cloud models: sign-in required and usage governed by a limited free quota.
-- Initial authentication: Google and email.
-- Launch is free; no live payment collection at launch. Subscription, entitlement, usage ledger, order, and payment interfaces must be designed in from the beginning.
-- Models never execute arbitrary shell commands directly. All actions pass through a local policy and execution layer.
+- Windows 10/11 first. macOS/Linux are out of MVP scope.
+- Core product: an AI desktop agent that understands requests, plans tasks, and safely operates supported desktop applications. Basic voice commands are included.
+- Free tier: unlimited local-model usage, constrained by the user's hardware and local model availability; limited cloud-model quota.
+- Initial sign-in: Google and email.
+- Launch is free. No live payment collection at launch, but plans, entitlements, usage ledger, orders, subscriptions, and payment-provider interfaces are designed from day one.
+- Models cannot directly execute arbitrary shell commands. Every action passes through a local policy and execution layer.
 - No continuous screen recording. UI Automation, OCR, and screenshots are used only when needed and under user controls.
 
 ## Documentation
 
-- `docs/PRODUCT_SPEC.md` — approved product and MVP baseline.
-- `docs/architecture/DECISIONS.md` — architecture decisions and open ADRs.
-- `docs/architecture/SYSTEM_OVERVIEW.md` — system boundaries and runtime flow.
-- `docs/API_CONTRACT.md` — initial API contract.
-- `docs/DATA_MODEL.md` — initial persistence model.
-- `docs/ROADMAP.md` — phased delivery and acceptance gates.
-- `SECURITY.md` — security principles and reporting.
-- `CONTRIBUTING.md` — engineering workflow.
+- [Product specification](docs/PRODUCT_SPEC.md)
+- [System overview](docs/architecture/SYSTEM_OVERVIEW.md)
+- [Architecture decisions](docs/architecture/DECISIONS.md)
+- [API contract](docs/API_CONTRACT.md)
+- [Data model](docs/DATA_MODEL.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Security](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
 
-## Status
-
-Phase 0 — repository and engineering baseline. No production credentials or secrets belong in this repository.
+Phase 0 engineering baseline. Never commit credentials, tokens, signing keys, or user data.
