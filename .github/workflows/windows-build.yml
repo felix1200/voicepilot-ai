@@ -1,5 +1,9 @@
 name: Windows desktop build
 
+concurrency:
+  group: voicepilot-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
