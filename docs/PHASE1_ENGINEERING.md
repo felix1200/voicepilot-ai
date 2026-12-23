@@ -27,3 +27,12 @@ Configure signing through secure release infrastructure before public distributi
 3. Introduce typed Rust IPC; never expose arbitrary command execution.
 4. Add SQLite migrations and redacted structured logging.
 5. Add first-run permission explanation and persisted settings.
+
+
+## Current incremental capabilities
+- User-triggered screen/window capture with immediate stream shutdown.
+- Local Tesseract OCR for English and Simplified Chinese.
+- Optional local image understanding through Ollama `/api/chat` with a vision model (default: `qwen2.5vl:3b`). The user must install the model separately; the app does not silently download model weights.
+- Image payloads are restricted to PNG/JPEG/WebP and a 15 MB source-file limit. Images are sent only to the loopback Ollama endpoint.
+- Windows CI uploads the generated NSIS installer as a 14-day workflow artifact.
+- Image content is treated as untrusted input; visual analysis cannot trigger desktop actions.
