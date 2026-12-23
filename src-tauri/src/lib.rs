@@ -94,7 +94,7 @@ fn valid_image_payload(image_base64: &str, mime_type: &str) -> bool {
         _ => return false,
     };
     match mime_type {
-        "image/png" => decoded.starts_with(b"\\x89PNG\\r\\n\\x1a\\n"),
+        "image/png" => decoded.starts_with(b"\x89PNG\r\n\x1a\n"),
         "image/jpeg" => decoded.starts_with(&[0xff, 0xd8, 0xff]),
         "image/webp" => decoded.len() >= 12
             && &decoded[0..4] == b"RIFF"
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn image_payload_validation_rejects_invalid_data_and_types() {
-        let png = BASE64.encode(b"\\x89PNG\\r\\n\\x1a\\nminimal");
+        let png = BASE64.encode(b"\x89PNG\r\n\x1a\nminimal");
         let jpeg = BASE64.encode([0xff, 0xd8, 0xff, 0xd9]);
         let webp = BASE64.encode(b"RIFFxxxxWEBP");
         assert!(valid_image_payload(&png, "image/png"));
