@@ -110,6 +110,34 @@ export default function App() {
     }
   }
 
+  async function captureScreen() {
+    if (!navigator.mediaDevices?.getDisplayMedia) { setOcrError("Screen capture is not supported in this Windows WebView. Use Choose image and select a screenshot instead."); return; }
+    let stream: MediaStream | null = null;
+    try {
+      setOcrError("");
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 1 }, audio: false });
+      const track = stream.getVideoTracks()[0];
+      if (!track) throw new Error("No screen or window was selected.");
+      const video = document.createElement("video");
+      video.srcObject = stream;
+      video.muted = true;
+      await video.play();
+      await new Promise<void>((resolve) => { if (video.readyState >= 2) resolve(); else video.onloadeddata = () => resolve(); });
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+      if (!canvas.width || !canvas.height) throw new Error("The selected screen returned an empty frame.");
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Could not initialize the screenshot canvas.");
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("Could not create a screenshot.")), "image/png"));
+      setOcrFile(new File([blob], `voicepilot-screen-${Date.now()}.png`, { type: "image/png" }));
+      setOcrText(""); setOcrError("");
+      setNotice("Screenshot captured. It remains in this app and will only be processed by local OCR when you choose Extract text.");
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "NotAllowedError") setOcrError("Screen capture was cancelled or permission was denied.");
+      else setOcrError(`Could not capture the selected screen: ${String(error)}`);
+    } finally { stream?.getTracks().forEach((track) => track.stop()); }
+  }
   async function runOcr() {
     if (!ocrFile || ocrBusy) return;
     if (!ocrFile.type.startsWith("image/")) { setOcrError("Please choose an image file."); return; }
@@ -175,12 +203,12 @@ export default function App() {
             {plan && <section className="plan-panel" aria-live="polite"><div className="plan-heading"><div><small>LOCAL AI · DRAFT PLAN</small><h2>{plan.summary}</h2></div><span>REVIEW ONLY</span></div><ol>{plan.steps.map((step, index) => <li key={index}><b>{step.title}</b><p>{step.detail}</p></li>)}</ol><p className="plan-safety">This is a suggestion only. VoicePilot has not opened apps, read files, run commands, or changed your device.</p></section>}
             <p className="trust">⌑　Planning runs on your device through Ollama. Your task is sent only to the local Ollama service.</p>
             <section className="ocr-panel">
-              <div className="ocr-head"><div><small>LOCAL OCR · IMAGE TO TEXT</small><h2>Read text from an image</h2><p>Choose a screenshot or image. Recognition runs on this device; the image is not uploaded.</p></div><span>ON-DEVICE</span></div>
-              <div className="ocr-controls"><label className="ocr-file">Choose image<input type="file" accept="image/*" onChange={e => { setOcrFile(e.target.files?.[0] ?? null); setOcrText(""); setOcrError(""); }} /></label><select aria-label="OCR language" value={ocrLanguage} onChange={e => setOcrLanguage(e.target.value as typeof ocrLanguage)}><option value="eng+chi_sim">English + 简体中文</option><option value="eng">English</option><option value="chi_sim">简体中文</option></select><button className="send" disabled={!ocrFile || ocrBusy} onClick={() => void runOcr()}>{ocrBusy ? `Recognizing ${ocrProgress}%…` : "Extract text"}</button></div>
+              <div className="ocr-head"><div><small>LOCAL OCR · IMAGE TO TEXT</small><h2>Read text from an image</h2><p>Capture a screen or window, or choose an image. Recognition runs on this device; the image is not uploaded.</p></div><span>ON-DEVICE</span></div>
+              <div className="ocr-controls"><button className="save-task" onClick={() => void captureScreen()}>Capture screen / window</button><label className="ocr-file">Choose image<input type="file" accept="image/*" onChange={e => { setOcrFile(e.target.files?.[0] ?? null); setOcrText(""); setOcrError(""); }} /></label><select aria-label="OCR language" value={ocrLanguage} onChange={e => setOcrLanguage(e.target.value as typeof ocrLanguage)}><option value="eng+chi_sim">English + 简体中文</option><option value="eng">English</option><option value="chi_sim">简体中文</option></select><button className="send" disabled={!ocrFile || ocrBusy} onClick={() => void runOcr()}>{ocrBusy ? `Recognizing ${ocrProgress}%…` : "Extract text"}</button></div>
               {ocrFile && <p className="ocr-file-name">{ocrFile.name} · {(ocrFile.size / 1024 / 1024).toFixed(2)} MB</p>}
               {ocrError && <p className="ocr-error" role="alert">{ocrError}</p>}
               {ocrText && <><textarea className="ocr-result" aria-label="Recognized text" value={ocrText} onChange={e => setOcrText(e.target.value)} /><div className="ocr-result-actions"><small>{ocrText.length.toLocaleString()} characters · Editable result</small><div><button className="save-task" onClick={() => { void navigator.clipboard.writeText(ocrText); setNotice("OCR text copied to clipboard."); }}>Copy text</button><button className="send" disabled={planning} onClick={() => void analyzeOcrText()}>{planning ? "Analyzing…" : "Analyze with local AI ↗"}</button></div></div></>}
-              <p className="ocr-footnote">First use downloads the OCR engine and language data. After caching, recognition can run locally. Image contents are processed in the app and are not sent to an OCR server.</p>
+              <p className="ocr-footnote">Screen capture is started only after you click the button and select a screen/window. The capture stream is stopped immediately after one frame. First use downloads OCR engine/language data; after caching, recognition runs locally. Captured images are not uploaded.</p>
             </section>
             <div className="sectiontitle"><div><small>GETTING STARTED</small><h2>Built to work with you</h2></div><label>MVP FOUNDATION</label></div>
             <div className="cards">
