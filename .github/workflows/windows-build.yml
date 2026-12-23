@@ -27,6 +27,13 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Build Windows desktop installer
         run: npm run tauri build
+      - name: Verify Windows installer output
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -File | Select-Object -First 1
+          if (-not $installer) { throw "NSIS installer was not generated." }
+          if ($installer.Length -lt 1MB) { throw "Installer is unexpectedly small: $($installer.Length) bytes." }
+          Write-Host "Installer verified: $($installer.FullName) ($($installer.Length) bytes)"
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
