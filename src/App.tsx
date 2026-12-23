@@ -9,6 +9,7 @@ type RuntimeStatus = {
   executionEnabled: boolean;
   safetyPolicy: string;
 };
+type OllamaStatus = { available: boolean; textModelInstalled: boolean; visionModelInstalled: boolean; installedModels: string[]; message: string; };
 type Activity = { id: string; task: string; createdAt: number; status: "saved-local" };
 type TaskPlan = { summary: string; steps: { title: string; detail: string }[] };
 type SpeechResultLike = { transcript: string };
@@ -23,6 +24,8 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [activity, setActivity] = useState<Activity[]>([]);
   const [runtimeLabel, setRuntimeLabel] = useState("Checking desktop runtime…");
+  const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null);
+  const [checkingOllama, setCheckingOllama] = useState(false);
   const [saving, setSaving] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [plan, setPlan] = useState<TaskPlan | null>(null);
@@ -50,11 +53,19 @@ export default function App() {
     }
   }
 
+  async function refreshOllamaStatus() {
+    setCheckingOllama(true);
+    try { setOllamaStatus(await invoke<OllamaStatus>("get_ollama_status")); }
+    catch { setOllamaStatus({ available: false, textModelInstalled: false, visionModelInstalled: false, installedModels: [], message: "Could not check local Ollama status." }); }
+    finally { setCheckingOllama(false); }
+  }
+
   useEffect(() => {
     invoke<RuntimeStatus>("get_runtime_status")
       .then((status) => setRuntimeLabel(`Desktop runtime · v${status.appVersion} · ${status.mode}`))
       .catch(() => setRuntimeLabel("Browser preview · desktop runtime unavailable"));
     void refreshHistory();
+    void refreshOllamaStatus();
   }, []);
 
   function toggleVoiceInput() {
@@ -229,6 +240,16 @@ export default function App() {
             {notice && <p className="notice" role="status">{notice}</p>}
             {plan && <section className="plan-panel" aria-live="polite"><div className="plan-heading"><div><small>LOCAL AI · DRAFT PLAN</small><h2>{plan.summary}</h2></div><span>REVIEW ONLY</span></div><ol>{plan.steps.map((step, index) => <li key={index}><b>{step.title}</b><p>{step.detail}</p></li>)}</ol><p className="plan-safety">This is a suggestion only. VoicePilot has not opened apps, read files, run commands, or changed your device.</p></section>}
             <p className="trust">⌑　Planning runs on your device through Ollama. Your task is sent only to the local Ollama service.</p>
+            <section className="model-panel" aria-live="polite">
+              <div className="model-panel-heading"><div><small>LOCAL AI RUNTIME</small><h2>Ollama model status</h2><p>{ollamaStatus?.message ?? "Checking whether the local AI service is available…"}</p></div><button className="save-task" onClick={() => void refreshOllamaStatus()} disabled={checkingOllama}>{checkingOllama ? "Checking…" : "Refresh status"}</button></div>
+              <div className="model-status-grid">
+                <div><span className={ollamaStatus?.available ? "model-dot ready" : "model-dot"} /> <b>Ollama service</b><small>{ollamaStatus?.available ? "Reachable on this device" : "Not connected"}</small></div>
+                <div><span className={ollamaStatus?.textModelInstalled ? "model-dot ready" : "model-dot"} /> <b>qwen2.5:3b</b><small>{ollamaStatus?.textModelInstalled ? "Installed · task planning" : "Not installed · task planning unavailable"}</small></div>
+                <div><span className={ollamaStatus?.visionModelInstalled ? "model-dot ready" : "model-dot"} /> <b>qwen2.5vl:3b</b><small>{ollamaStatus?.visionModelInstalled ? "Installed · image understanding" : "Not installed · image understanding unavailable"}</small></div>
+              </div>
+              {ollamaStatus?.installedModels && ollamaStatus.installedModels.length > 0 && <p className="installed-models">Installed models: {ollamaStatus.installedModels.join(" · ")}</p>}
+              <p className="model-help">Install models yourself in Ollama when needed: <code>ollama pull qwen2.5:3b</code> and <code>ollama pull qwen2.5vl:3b</code>. VoicePilot never downloads model weights without your action.</p>
+            </section>
             <section className="ocr-panel">
               <div className="ocr-head"><div><small>LOCAL OCR · IMAGE TO TEXT</small><h2>Read text from an image</h2><p>Capture a screen or window, or choose an image. OCR runs on this device. Optional visual analysis uses your local Ollama vision model; images are not sent to a cloud service.</p></div><span>ON-DEVICE</span></div>
               <div className="ocr-controls"><button className="save-task" onClick={() => void captureScreen()}>Capture screen / window</button><label className="ocr-file">Choose image<input type="file" accept="image/*" onChange={e => { setOcrFile(e.target.files?.[0] ?? null); setOcrText(""); setVisionResult(""); setOcrError(""); }} /></label><select aria-label="OCR language" value={ocrLanguage} onChange={e => setOcrLanguage(e.target.value as typeof ocrLanguage)}><option value="eng+chi_sim">English + 简体中文</option><option value="eng">English</option><option value="chi_sim">简体中文</option></select><button className="send" disabled={!ocrFile || ocrBusy} onClick={() => void runOcr()}>{ocrBusy ? `Recognizing ${ocrProgress}%…` : "Extract text"}</button><button className="vision-button" disabled={!ocrFile || visionBusy} onClick={() => void analyzeImage()}>{visionBusy ? "Understanding image…" : "Understand image with local AI"}</button></div>

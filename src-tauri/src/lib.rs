@@ -76,6 +76,14 @@ struct OllamaChatMessage { content: String }
 #[derive(Debug, Deserialize)]
 struct OllamaChatResponse { message: OllamaChatMessage }
 
+#[derive(Debug, Deserialize)]
+struct OllamaModelInfo { name: String }
+#[derive(Debug, Deserialize)]
+struct OllamaTagsResponse { models: Vec<OllamaModelInfo> }
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OllamaStatus { available: bool, text_model_installed: bool, vision_model_installed: bool, installed_models: Vec<String>, message: String }
+
 fn valid_image_payload(image_base64: &str, mime_type: &str) -> bool {
     !image_base64.is_empty()
         && image_base64.len() <= 20 * 1024 * 1024
@@ -160,6 +168,33 @@ fn evaluate_action_proposal(proposal: ActionProposal) -> Result<PolicyDecision, 
         executable: false,
         reason: reason.into(),
     })
+}
+
+#[tauri::command]
+async fn get_ollama_status() -> OllamaStatus {
+    let client = match Client::builder().timeout(Duration::from_secs(5)).build() {
+        Ok(client) => client,
+        Err(_) => return OllamaStatus { available: false, text_model_installed: false, vision_model_installed: false, installed_models: vec![], message: "Could not initialize the local Ollama connection.".into() },
+    };
+    let response = match client.get("http://127.0.0.1:11434/api/tags").send().await {
+        Ok(response) if response.status().is_success() => response,
+        _ => return OllamaStatus { available: false, text_model_installed: false, vision_model_installed: false, installed_models: vec![], message: "Ollama is not running or is not reachable on this device.".into() },
+    };
+    let tags: OllamaTagsResponse = match response.json().await {
+        Ok(tags) => tags,
+        Err(_) => return OllamaStatus { available: false, text_model_installed: false, vision_model_installed: false, installed_models: vec![], message: "Ollama responded, but its model list could not be read.".into() },
+    };
+    let installed_models: Vec<String> = tags.models.into_iter().map(|model| model.name).collect();
+    let text_model_installed = installed_models.iter().any(|name| name == "qwen2.5:3b");
+    let vision_model_installed = installed_models.iter().any(|name| name == "qwen2.5vl:3b");
+    let message = if text_model_installed && vision_model_installed {
+        "Ollama is ready. Both recommended local models are installed.".into()
+    } else if text_model_installed || vision_model_installed {
+        "Ollama is running. One or more recommended models still need to be installed.".into()
+    } else {
+        "Ollama is running, but the recommended VoicePilot models are not installed yet.".into()
+    };
+    OllamaStatus { available: true, text_model_installed, vision_model_installed, installed_models, message }
 }
 
 #[tauri::command]
@@ -295,6 +330,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_runtime_status,
+            get_ollama_status,
             evaluate_action_proposal,
             plan_task,
             analyze_image,
