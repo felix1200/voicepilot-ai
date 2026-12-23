@@ -1,3 +1,4 @@
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use reqwest::Client;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -85,11 +86,21 @@ struct OllamaTagsResponse { models: Vec<OllamaModelInfo> }
 struct OllamaStatus { available: bool, text_model_installed: bool, vision_model_installed: bool, installed_models: Vec<String>, message: String }
 
 fn valid_image_payload(image_base64: &str, mime_type: &str) -> bool {
-    !image_base64.is_empty()
-        && image_base64.len() <= 20 * 1024 * 1024
-        && image_base64.len() % 4 == 0
-        && image_base64.chars().all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c))
-        && matches!(mime_type, "image/png" | "image/jpeg" | "image/webp")
+    if image_base64.is_empty() || image_base64.len() > 20 * 1024 * 1024 {
+        return false;
+    }
+    let decoded = match BASE64.decode(image_base64) {
+        Ok(bytes) if !bytes.is_empty() && bytes.len() <= 15 * 1024 * 1024 => bytes,
+        _ => return false,
+    };
+    match mime_type {
+        "image/png" => decoded.starts_with(b"\\x89PNG\\r\\n\\x1a\\n"),
+        "image/jpeg" => decoded.starts_with(&[0xff, 0xd8, 0xff]),
+        "image/webp" => decoded.len() >= 12
+            && &decoded[0..4] == b"RIFF"
+            && &decoded[8..12] == b"WEBP",
+        _ => false,
+    }
 }
 
 fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -394,11 +405,19 @@ mod tests {
 
     #[test]
     fn image_payload_validation_rejects_invalid_data_and_types() {
-        assert!(valid_image_payload("YWJj", "image/png"));
-        assert!(!valid_image_payload("YWJj", "text/plain"));
+        let png = BASE64.encode(b"\\x89PNG\\r\\n\\x1a\\nminimal");
+        let jpeg = BASE64.encode([0xff, 0xd8, 0xff, 0xd9]);
+        let webp = BASE64.encode(b"RIFFxxxxWEBP");
+        assert!(valid_image_payload(&png, "image/png"));
+        assert!(valid_image_payload(&jpeg, "image/jpeg"));
+        assert!(valid_image_payload(&webp, "image/webp"));
+        assert!(!valid_image_payload(&png, "image/jpeg"));
+        assert!(!valid_image_payload("YWJj", "image/png"));
         assert!(!valid_image_payload("not base64!", "image/png"));
         assert!(!valid_image_payload("", "image/png"));
         assert!(!valid_image_payload("abc", "image/png"));
+        let too_large = BASE64.encode(vec![0u8; 15 * 1024 * 1024 + 1]);
+        assert!(!valid_image_payload(&too_large, "image/png"));
     }
 
     #[test]
