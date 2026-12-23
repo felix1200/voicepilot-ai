@@ -9,6 +9,7 @@ type RuntimeStatus = {
   safetyPolicy: string;
 };
 type Activity = { id: string; task: string; createdAt: number; status: "saved-local" };
+type TaskPlan = { summary: string; steps: { title: string; detail: string }[] };
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("assistant");
@@ -17,6 +18,8 @@ export default function App() {
   const [activity, setActivity] = useState<Activity[]>([]);
   const [runtimeLabel, setRuntimeLabel] = useState("Checking desktop runtime…");
   const [saving, setSaving] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  const [plan, setPlan] = useState<TaskPlan | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(true);
 
   async function refreshHistory() {
@@ -39,7 +42,7 @@ export default function App() {
 
   async function submit() {
     const value = task.trim();
-    if (!value || saving) return;
+    if (!value || saving || planning) return;
     setSaving(true);
     setNotice("");
     try {
@@ -51,6 +54,23 @@ export default function App() {
       setNotice(`Could not save task: ${String(error)}`);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function createPlan() {
+    const value = task.trim();
+    if (!value || saving || planning) return;
+    setPlanning(true);
+    setNotice("");
+    setPlan(null);
+    try {
+      const result = await invoke<TaskPlan>("plan_task", { task: value, model: null });
+      setPlan(result);
+      setNotice("Plan generated locally. Review it below; no system action was performed.");
+    } catch (error) {
+      setNotice(String(error));
+    } finally {
+      setPlanning(false);
     }
   }
 
@@ -82,18 +102,19 @@ export default function App() {
           <div className="content">
             <div className="kicker">—　YOUR DESKTOP, IN YOUR CONTROL</div>
             <h1>What would you like<br/>to get <em>done?</em></h1>
-            <p className="intro">Tell VoicePilot what you want to accomplish. Review the plan before it takes action.</p>
+            <p className="intro">Describe an outcome. Your local AI will turn it into a plan for you to review.</p>
             <div className="composer">
-              <textarea value={task} onChange={e => setTask(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); } }} placeholder="Describe a task… e.g. Open my notes and create a project checklist" aria-label="Describe a task"/>
-              <footer><small>↵ Save locally · Shift + ↵ New line</small><div><button disabled title="Voice input will be enabled in a later phase">◉ Voice</button><button className="send" disabled={!task.trim() || saving} onClick={() => void submit()}>{saving ? "Saving…" : "Save task　↗"}</button></div></footer>
+              <textarea value={task} onChange={e => setTask(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void createPlan(); } }} placeholder="Describe a task… e.g. Help me organize a project checklist" aria-label="Describe a task"/>
+              <footer><small>↵ Generate a plan · Shift + ↵ New line</small><div><button disabled title="Voice input will be enabled in a later phase">◉ Voice</button><button className="save-task" disabled={!task.trim() || saving || planning} onClick={() => void submit()}>{saving ? "Saving…" : "Save task"}</button><button className="send" disabled={!task.trim() || saving || planning} onClick={() => void createPlan()}>{planning ? "Planning…" : "Plan with local AI　↗"}</button></div></footer>
             </div>
             {notice && <p className="notice" role="status">{notice}</p>}
-            <p className="trust">⌑　Tasks are stored in the local SQLite database. No system action runs in this MVP.</p>
+            {plan && <section className="plan-panel" aria-live="polite"><div className="plan-heading"><div><small>LOCAL AI · DRAFT PLAN</small><h2>{plan.summary}</h2></div><span>REVIEW ONLY</span></div><ol>{plan.steps.map((step, index) => <li key={index}><b>{step.title}</b><p>{step.detail}</p></li>)}</ol><p className="plan-safety">This is a suggestion only. VoicePilot has not opened apps, read files, run commands, or changed your device.</p></section>}
+            <p className="trust">⌑　Planning runs on your device through Ollama. Your task is sent only to the local Ollama service.</p>
             <div className="sectiontitle"><div><small>GETTING STARTED</small><h2>Built to work with you</h2></div><label>MVP FOUNDATION</label></div>
             <div className="cards">
               <article><i>⌘</i><h3>Natural language</h3><p>Describe an outcome in plain language instead of memorizing commands.</p><small>INTERFACE READY</small></article>
-              <article><i>◈</i><h3>Local-first AI</h3><p>Local model support is planned so supported tasks can work without cloud access.</p><small>IN DEVELOPMENT</small></article>
-              <article><i>⬡</i><h3>You stay in control</h3><p>Review proposed steps, approve sensitive actions, or stop execution at any time.</p><small>SAFETY BASELINE</small></article>
+              <article><i>◈</i><h3>Local-first AI</h3><p>Generate task plans on your device with an installed Ollama model.</p><small>PLANNING INTEGRATION</small></article>
+              <article><i>⬡</i><h3>You stay in control</h3><p>Review proposed steps. System actions remain disabled in this release.</p><small>SAFETY BASELINE</small></article>
             </div>
           </div>
         ) : (
