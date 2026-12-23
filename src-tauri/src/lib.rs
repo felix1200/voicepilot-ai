@@ -185,6 +185,10 @@ async fn get_ollama_status() -> OllamaStatus {
         Err(_) => return OllamaStatus { available: false, text_model_installed: false, vision_model_installed: false, installed_models: vec![], message: "Ollama responded, but its model list could not be read.".into() },
     };
     let installed_models: Vec<String> = tags.models.into_iter().map(|model| model.name).collect();
+    build_ollama_status(installed_models)
+}
+
+fn build_ollama_status(installed_models: Vec<String>) -> OllamaStatus {
     let text_model_installed = installed_models.iter().any(|name| name == "qwen2.5:3b");
     let vision_model_installed = installed_models.iter().any(|name| name == "qwen2.5vl:3b");
     let message = if text_model_installed && vision_model_installed {
@@ -395,6 +399,35 @@ mod tests {
         assert!(!valid_image_payload("not base64!", "image/png"));
         assert!(!valid_image_payload("", "image/png"));
         assert!(!valid_image_payload("abc", "image/png"));
+    }
+
+    #[test]
+    fn ollama_status_detects_both_recommended_models() {
+        let status = build_ollama_status(vec!["qwen2.5:3b".into(), "qwen2.5vl:3b".into(), "llama3.2:latest".into()]);
+        assert!(status.available);
+        assert!(status.text_model_installed);
+        assert!(status.vision_model_installed);
+        assert_eq!(status.installed_models.len(), 3);
+        assert!(status.message.contains("Both recommended local models"));
+    }
+
+    #[test]
+    fn ollama_status_reports_a_missing_vision_model() {
+        let status = build_ollama_status(vec!["qwen2.5:3b".into()]);
+        assert!(status.available);
+        assert!(status.text_model_installed);
+        assert!(!status.vision_model_installed);
+        assert!(status.message.contains("still need to be installed"));
+    }
+
+    #[test]
+    fn ollama_status_handles_an_empty_model_list() {
+        let status = build_ollama_status(vec![]);
+        assert!(status.available);
+        assert!(!status.text_model_installed);
+        assert!(!status.vision_model_installed);
+        assert!(status.installed_models.is_empty());
+        assert!(status.message.contains("not installed yet"));
     }
 
     #[test]
