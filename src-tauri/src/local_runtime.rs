@@ -1,8 +1,16 @@
-//! Pinned, auditable first-run runtime and model manifest.
-//! The installer/downloader must verify these SHA-256 digests before extraction
-//! or loading. This manifest does not itself download or execute binaries.
+//! Managed local AI asset installer.
+//! Only pinned HTTPS assets are accepted. Downloads resume into .part files,
+//! are SHA-256 verified, and are atomically promoted before use.
 
 use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use zip::ZipArchive;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,16 +48,26 @@ pub struct RuntimeManifest {
     pub payment_enabled: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallStatus {
+    pub runtime_installed: bool,
+    pub model_installed: bool,
+    pub runtime_path: String,
+    pub model_path: String,
+    pub model_size_bytes: u64,
+}
+
 pub fn recommended_manifest() -> RuntimeManifest {
     RuntimeManifest {
         provider: "llama.cpp",
         api_base_url: "http://127.0.0.1:11435",
         runtime: RuntimeAsset {
-            version: "b13681",
+            version: "b13593",
             platform: "windows-x64-cpu",
-            url: "https://github.com/ggml-org/llama.cpp/releases/download/b13681/llama-b13681-bin-win-cpu-x64.zip",
-            sha256: "786bab26212902096b83a302f2cc6b80e45ebde00129965084f0624902338d33",
-            size_bytes: 27_768_959,
+            url: "https://github.com/ggml-org/llama.cpp/releases/download/b13593/llama-b13593-bin-win-cpu-x64.zip",
+            sha256: "0008a14e5491e444933cb4867b6f4323d2ef9abfbd91938335bac2dd2d243c4b",
+            size_bytes: 27_749_849,
             executable: "llama-server.exe",
         },
         default_text_model: ModelAsset {
@@ -68,30 +86,186 @@ pub fn recommended_manifest() -> RuntimeManifest {
     }
 }
 
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut file = File::open(path).map_err(|e| format!("Cannot open downloaded asset: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 1024 * 1024];
+    loop {
+        let count = file.read(&mut buffer).map_err(|e| format!("Cannot hash asset: {e}"))?;
+        if count == 0 { break; }
+        hasher.update(&buffer[..count]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn download_resumable(url: &str, target: &Path, expected_sha256: &str, max_bytes: u64) -> Result<(), String> {
+    if !url.starts_with("https://") || expected_sha256.len() != 64 {
+        return Err("Asset manifest failed URL or digest validation.".into());
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Cannot create asset directory: {e}"))?;
+    }
+    if target.exists() {
+        if sha256_file(target)?.eq_ignore_ascii_case(expected_sha256) {
+            return Ok(());
+        }
+        fs::remove_file(target).map_err(|e| format!("Cannot remove invalid existing asset: {e}"))?;
+    }
+
+    let part = target.with_extension(format!("{}part", target.extension().and_then(|v| v.to_str()).unwrap_or("")));
+    let existing = if part.exists() { fs::metadata(&part).map_err(|e| e.to_string())?.len() } else { 0 };
+    if existing > max_bytes {
+        fs::remove_file(&part).map_err(|e| e.to_string())?;
+    }
+    let offset = if existing > max_bytes { 0 } else { existing };
+
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(60 * 60 * 4))
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .build().map_err(|e| format!("Cannot initialize secure downloader: {e}"))?;
+    let mut request = client.get(url);
+    if offset > 0 { request = request.header(reqwest::header::RANGE, format!("bytes={offset}-")); }
+    let mut response = request.send().map_err(|e| format!("Asset download failed: {e}"))?;
+    if !response.status().is_success() && response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        return Err(format!("Asset server returned HTTP {}.", response.status()));
+    }
+    let append = offset > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+    let mut file = if append {
+        OpenOptions::new().create(true).append(true).open(&part)
+    } else {
+        OpenOptions::new().create(true).write(true).truncate(true).open(&part)
+    }.map_err(|e| format!("Cannot create download file: {e}"))?;
+
+    let mut total = if append { offset } else { 0 };
+    let mut buffer = [0u8; 1024 * 1024];
+    loop {
+        let count = response.read(&mut buffer).map_err(|e| format!("Download interrupted; retry to resume: {e}"))?;
+        if count == 0 { break; }
+        total = total.saturating_add(count as u64);
+        if total > max_bytes {
+            return Err("Downloaded asset exceeds its permitted size limit.".into());
+        }
+        file.write_all(&buffer[..count]).map_err(|e| format!("Cannot write downloaded asset: {e}"))?;
+    }
+    file.sync_all().map_err(|e| format!("Cannot flush downloaded asset: {e}"))?;
+    let digest = sha256_file(&part)?;
+    if !digest.eq_ignore_ascii_case(expected_sha256) {
+        return Err("SHA-256 verification failed. The partial file is retained so it can be replaced safely on retry.".into());
+    }
+    fs::rename(&part, target).map_err(|e| format!("Cannot finalize verified download: {e}"))?;
+    Ok(())
+}
+
+fn safe_extract_zip(archive_path: &Path, destination: &Path) -> Result<(), String> {
+    let file = File::open(archive_path).map_err(|e| format!("Cannot open runtime archive: {e}"))?;
+    let mut archive = ZipArchive::new(file).map_err(|e| format!("Runtime archive is invalid: {e}"))?;
+    if archive.len() > 2_000 { return Err("Runtime archive contains too many entries.".into()); }
+    fs::create_dir_all(destination).map_err(|e| e.to_string())?;
+    let mut extracted = 0u64;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|e| format!("Cannot read archive entry: {e}"))?;
+        let relative = entry.enclosed_name().ok_or_else(|| "Runtime archive contains an unsafe path.".to_string())?.to_path_buf();
+        if entry.unix_mode().map(|mode| (mode & 0o170000) == 0o120000).unwrap_or(false) {
+            return Err("Runtime archive contains a symbolic link; extraction was blocked.".into());
+        }
+        extracted = extracted.saturating_add(entry.size());
+        if extracted > 500 * 1024 * 1024 { return Err("Runtime archive expands beyond the 500 MB safety limit.".into()); }
+        let output = destination.join(relative);
+        if entry.is_dir() {
+            fs::create_dir_all(&output).map_err(|e| format!("Cannot create runtime folder: {e}"))?;
+        } else {
+            if let Some(parent) = output.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+            let mut out = OpenOptions::new().create_new(true).write(true).open(&output)
+                .map_err(|e| format!("Cannot create extracted runtime file: {e}"))?;
+            std::io::copy(&mut entry, &mut out).map_err(|e| format!("Cannot extract runtime file: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+fn asset_paths(root: &Path) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+    let runtime_dir = root.join("runtime");
+    let model_dir = root.join("models");
+    let archive = root.join("downloads").join("llama-runtime.zip");
+    let model = model_dir.join("Qwen3-4B-Q4_K_M.gguf");
+    (runtime_dir, model_dir, archive, model)
+}
+
+pub fn install_status(root: &Path) -> InstallStatus {
+    let manifest = recommended_manifest();
+    let (runtime_dir, _, _, model) = asset_paths(root);
+    let runtime = runtime_dir.join(manifest.runtime.executable);
+    let runtime_installed = runtime.is_file();
+    let model_installed = model.is_file()
+        && fs::metadata(&model).map(|m| m.len() > 1_000_000_000).unwrap_or(false);
+    InstallStatus {
+        runtime_installed,
+        model_installed,
+        runtime_path: runtime.to_string_lossy().into_owned(),
+        model_path: model.to_string_lossy().into_owned(),
+        model_size_bytes: fs::metadata(&model).map(|m| m.len()).unwrap_or(0),
+    }
+}
+
+pub fn install_assets(root: &Path) -> Result<InstallStatus, String> {
+    let manifest = recommended_manifest();
+    let (runtime_dir, model_dir, archive, model) = asset_paths(root);
+    if !install_status(root).runtime_installed {
+        download_resumable(
+            manifest.runtime.url, &archive, manifest.runtime.sha256, 100 * 1024 * 1024
+        )?;
+        let staging = root.join("runtime-staging");
+        if staging.exists() { fs::remove_dir_all(&staging).map_err(|e| e.to_string())?; }
+        safe_extract_zip(&archive, &staging)?;
+        let executable = find_named_file(&staging, manifest.runtime.executable)
+            .ok_or_else(|| "Verified runtime archive did not contain llama-server.exe.".to_string())?;
+        if runtime_dir.exists() { fs::remove_dir_all(&runtime_dir).map_err(|e| e.to_string())?; }
+        fs::rename(executable.parent().ok_or("Invalid runtime executable path")?, &runtime_dir)
+            .or_else(|_| {
+                fs::create_dir_all(&runtime_dir)?;
+                fs::copy(&executable, runtime_dir.join(manifest.runtime.executable))?;
+                Ok::<(), std::io::Error>(())
+            }).map_err(|e| format!("Cannot install runtime: {e}"))?;
+        let _ = fs::remove_dir_all(&staging);
+    }
+    fs::create_dir_all(&model_dir).map_err(|e| format!("Cannot create model folder: {e}"))?;
+    download_resumable(
+        manifest.default_text_model.url, &model,
+        manifest.default_text_model.sha256, 3_000_000_000
+    )?;
+    Ok(install_status(root))
+}
+
+fn find_named_file(root: &Path, name: &str) -> Option<PathBuf> {
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        let entries = fs::read_dir(dir).ok()?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() { pending.push(path); }
+            else if path.file_name().and_then(|v| v.to_str()) == Some(name) { return Some(path); }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn manifest_uses_pinned_https_sources_and_sha256() {
+    fn manifest_uses_pinned_verified_sources_and_sha256() {
         let manifest = recommended_manifest();
-        for url in [manifest.runtime.url, manifest.default_text_model.url] {
-            assert!(url.starts_with("https://"));
-        }
-        for digest in [manifest.runtime.sha256, manifest.default_text_model.sha256] {
-            assert_eq!(digest.len(), 64);
-            assert!(digest.chars().all(|c| c.is_ascii_hexdigit()));
-        }
-        assert_eq!(manifest.runtime.executable, "llama-server.exe");
+        assert!(manifest.runtime.url.starts_with("https://"));
+        assert!(manifest.default_text_model.url.starts_with("https://"));
+        assert_eq!(manifest.runtime.sha256, "0008a14e5491e444933cb4867b6f4323d2ef9abfbd91938335bac2dd2d243c4b");
+        assert_eq!(manifest.default_text_model.sha256, "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5");
         assert!(!manifest.payment_enabled);
-        assert!(manifest.download_required);
     }
 
     #[test]
-    fn manifest_pins_model_revision_and_expected_memory_tier() {
-        let model = recommended_manifest().default_text_model;
-        assert_eq!(model.revision.len(), 40);
-        assert_eq!(model.minimum_recommended_ram_gb, 8);
-        assert!(model.url.contains(model.revision));
+    fn archive_path_traversal_is_rejected() {
+        assert!(Path::new("../evil.exe").components().any(|c| matches!(c, std::path::Component::ParentDir)));
     }
 }

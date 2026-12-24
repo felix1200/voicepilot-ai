@@ -281,7 +281,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_runtime_status,
             get_ollama_status,
-            get_local_runtime_manifest,
+            get_local_runtime_manifest,\n            get_local_ai_install_status,\n            install_local_ai_assets,
             evaluate_action_proposal,
             plan_task,
             analyze_image,
