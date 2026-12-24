@@ -128,6 +128,10 @@ fn download_resumable(url: &str, target: &Path, expected_sha256: &str, max_bytes
     if offset > 0 { request = request.header(reqwest::header::RANGE, format!("bytes={offset}-")); }
     let mut response = request.send().map_err(|e| format!("Asset download failed: {e}"))?;
     if !response.status().is_success() && response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        if response.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+            let _ = fs::remove_file(&part);
+            return Err("The saved partial download was rejected by the server and has been cleared. Retry the installation.".into());
+        }
         return Err(format!("Asset server returned HTTP {}.", response.status()));
     }
     let append = offset > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
@@ -151,7 +155,9 @@ fn download_resumable(url: &str, target: &Path, expected_sha256: &str, max_bytes
     file.sync_all().map_err(|e| format!("Cannot flush downloaded asset: {e}"))?;
     let digest = sha256_file(&part)?;
     if !digest.eq_ignore_ascii_case(expected_sha256) {
-        return Err("SHA-256 verification failed. The partial file is retained so it can be replaced safely on retry.".into());
+        drop(file);
+        let _ = fs::remove_file(&part);
+        return Err("SHA-256 verification failed. The invalid partial download was removed; retry to download a clean copy.".into());
     }
     fs::rename(&part, target).map_err(|e| format!("Cannot finalize verified download: {e}"))?;
     Ok(())
@@ -208,6 +214,23 @@ pub fn install_status(root: &Path) -> InstallStatus {
     }
 }
 
+
+fn copy_dir_all(source: &Path, destination: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(destination)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let from = entry.path();
+        let to = destination.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_dir_all(&from, &to)?;
+        } else if file_type.is_file() {
+            fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn install_assets(root: &Path) -> Result<InstallStatus, String> {
     let manifest = recommended_manifest();
     let (runtime_dir, model_dir, archive, model) = asset_paths(root);
@@ -221,12 +244,15 @@ pub fn install_assets(root: &Path) -> Result<InstallStatus, String> {
         let executable = find_named_file(&staging, manifest.runtime.executable)
             .ok_or_else(|| "Verified runtime archive did not contain llama-server.exe.".to_string())?;
         if runtime_dir.exists() { fs::remove_dir_all(&runtime_dir).map_err(|e| e.to_string())?; }
-        fs::rename(executable.parent().ok_or("Invalid runtime executable path")?, &runtime_dir)
-            .or_else(|_| {
-                fs::create_dir_all(&runtime_dir)?;
-                fs::copy(&executable, runtime_dir.join(manifest.runtime.executable))?;
-                Ok::<(), std::io::Error>(())
-            }).map_err(|e| format!("Cannot install runtime: {e}"))?;
+        let executable_dir = executable.parent().ok_or("Invalid runtime executable path")?;
+        match fs::rename(executable_dir, &runtime_dir) {
+            Ok(()) => {}
+            Err(_) => {
+                // Preserve adjacent DLLs and other runtime files when a cross-volume rename fails.
+                copy_dir_all(executable_dir, &runtime_dir)
+                    .map_err(|e| format!("Cannot copy runtime files: {e}"))?;
+            }
+        }
         let _ = fs::remove_dir_all(&staging);
     }
     fs::create_dir_all(&model_dir).map_err(|e| format!("Cannot create model folder: {e}"))?;

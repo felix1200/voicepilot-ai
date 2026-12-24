@@ -216,6 +216,25 @@ fn get_local_runtime_manifest() -> local_runtime::RuntimeManifest {
     local_runtime::recommended_manifest()
 }
 
+
+#[tauri::command]
+fn get_local_ai_install_status(app: AppHandle) -> Result<local_runtime::InstallStatus, String> {
+    let root = app.path().app_data_dir()
+        .map_err(|e| format!("Cannot resolve app data directory: {e}"))?
+        .join("ai-runtime");
+    Ok(local_runtime::install_status(&root))
+}
+
+#[tauri::command]
+async fn install_local_ai_assets(app: AppHandle) -> Result<local_runtime::InstallStatus, String> {
+    let root = app.path().app_data_dir()
+        .map_err(|e| format!("Cannot resolve app data directory: {e}"))?
+        .join("ai-runtime");
+    tauri::async_runtime::spawn_blocking(move || local_runtime::install_assets(&root))
+        .await
+        .map_err(|e| format!("Local AI installer task failed: {e}"))?
+}
+
 #[tauri::command]
 async fn plan_task(task: String, model: Option<String>) -> Result<TaskPlan, String> {
     local_ai::OllamaProvider::new().generate_plan(task, model).await
@@ -281,7 +300,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_runtime_status,
             get_ollama_status,
-            get_local_runtime_manifest,\n            get_local_ai_install_status,\n            install_local_ai_assets,
+            get_local_runtime_manifest,
+            get_local_ai_install_status,
+            install_local_ai_assets,
             evaluate_action_proposal,
             plan_task,
             analyze_image,
