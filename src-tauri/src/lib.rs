@@ -341,8 +341,13 @@ pub fn run() {
             list_tasks,
             clear_tasks
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running VoicePilot AI");
+        .build(tauri::generate_context!())
+        .expect("error while building VoicePilot AI")
+        .run(|_app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                let _ = local_runtime::stop_server();
+            }
+        });
 }
 
 #[cfg(test)]

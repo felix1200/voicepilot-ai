@@ -9,7 +9,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Mutex, OnceLock},
+    sync::{Mutex, OnceLock, atomic::{AtomicBool, Ordering}},
     time::Duration,
 };
 use zip::ZipArchive;
@@ -58,6 +58,11 @@ pub struct InstallStatus {
     pub runtime_path: String,
     pub model_path: String,
     pub model_size_bytes: u64,
+    pub installing: bool,
+    pub runtime_download_bytes: u64,
+    pub runtime_download_total_bytes: u64,
+    pub model_download_bytes: u64,
+    pub model_download_total_bytes: u64,
 }
 
 pub fn recommended_manifest() -> RuntimeManifest {
@@ -207,12 +212,30 @@ pub fn install_status(root: &Path) -> InstallStatus {
     let runtime_installed = runtime.is_file();
     let model_installed = model.is_file()
         && fs::metadata(&model).map(|m| m.len() > 1_000_000_000).unwrap_or(false);
+    let runtime_part = root.join("downloads").join("llama-runtime.zippart");
+    let model_part = root.join("models").join("Qwen3-4B-Q4_K_M.ggufpart");
+    let runtime_download_bytes = if runtime_installed {
+        manifest.runtime.size_bytes
+    } else {
+        fs::metadata(&runtime_part).map(|m| m.len()).unwrap_or(0)
+    };
+    let model_size_bytes = fs::metadata(&model).map(|m| m.len()).unwrap_or(0);
+    let model_download_bytes = if model_installed {
+        model_size_bytes
+    } else {
+        fs::metadata(&model_part).map(|m| m.len()).unwrap_or(0)
+    };
     InstallStatus {
         runtime_installed,
         model_installed,
         runtime_path: runtime.to_string_lossy().into_owned(),
         model_path: model.to_string_lossy().into_owned(),
-        model_size_bytes: fs::metadata(&model).map(|m| m.len()).unwrap_or(0),
+        model_size_bytes,
+        installing: INSTALL_IN_PROGRESS.load(Ordering::SeqCst),
+        runtime_download_bytes,
+        runtime_download_total_bytes: manifest.runtime.size_bytes,
+        model_download_bytes,
+        model_download_total_bytes: manifest.default_text_model.size_bytes,
     }
 }
 
@@ -235,6 +258,12 @@ fn copy_dir_all(source: &Path, destination: &Path) -> std::io::Result<()> {
 
 
 static LLAMA_SERVER: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
+static INSTALL_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+struct InstallGuard;
+impl Drop for InstallGuard {
+    fn drop(&mut self) { INSTALL_IN_PROGRESS.store(false, Ordering::SeqCst); }
+}
 
 fn server_process() -> &'static Mutex<Option<Child>> {
     LLAMA_SERVER.get_or_init(|| Mutex::new(None))
@@ -300,6 +329,10 @@ pub fn server_running() -> bool {
 }
 
 pub fn install_assets(root: &Path) -> Result<InstallStatus, String> {
+    if INSTALL_IN_PROGRESS.swap(true, Ordering::SeqCst) {
+        return Err("Local AI installation is already running.".into());
+    }
+    let _install_guard = InstallGuard;
     let manifest = recommended_manifest();
     let (runtime_dir, model_dir, archive, model) = asset_paths(root);
     if !install_status(root).runtime_installed {

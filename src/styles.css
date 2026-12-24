@@ -43,3 +43,25 @@
 .web-roadmap{display:grid;grid-template-columns:.9fr 1.1fr;gap:70px;padding:0 0 90px}.web-roadmap h2{font-size:34px;line-height:1.2}.web-roadmap>div:first-child>p{max-width:350px}.web-roadmap-items{display:grid;align-content:center}.web-roadmap-items article{display:grid;grid-template-columns:28px 1fr auto;align-items:center;gap:12px;padding:17px 0;border-bottom:1px solid #ffffff15}.web-roadmap-items article>span{color:#a99cf4;font-size:10px}.web-roadmap-items b{display:block;font-size:11px;font-weight:600}.web-roadmap-items small{display:block;color:#858da7;font-size:9px;margin-top:5px}.web-roadmap-items i{font-style:normal;color:#a99cf4;font-size:7px;letter-spacing:.8px}
 .web-footer{min-height:95px;padding:20px max(32px,calc((100vw - 1120px)/2));border-top:1px solid #ffffff15;display:flex;align-items:center;justify-content:space-between;gap:22px}.web-footer p,.web-footer>span{color:#7d859d;font-size:9px;line-height:1.6}.web-toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);max-width:min(620px,calc(100vw - 32px));display:flex;gap:20px;align-items:center;padding:12px 15px;background:#20253a;border:1px solid #a99cf455;border-radius:10px;box-shadow:0 12px 35px #0008;color:#eee;font-size:10px;z-index:10}.web-toast button{border:0;background:transparent;color:#aaa;font-size:17px;cursor:pointer}
 @media(max-width:760px){.web-topbar{padding:0 18px;height:66px}.web-topbar nav{display:none}.web-main{padding:0 19px}.web-hero{padding:75px 0 55px}.web-hero h1{letter-spacing:-2.5px}.web-hero>p{font-size:13px}.web-feature-strip{grid-template-columns:1fr;margin-bottom:60px}.web-feature-strip article{padding:15px 0}.web-feature-strip article+article{border-left:0;border-top:1px solid #ffffff16;padding-left:0}.web-section-heading{align-items:flex-start;flex-direction:column}.web-section-heading h2{font-size:24px}.web-ocr{padding:20px;margin-bottom:60px}.web-roadmap{grid-template-columns:1fr;gap:25px;padding-bottom:60px}.web-roadmap h2{font-size:29px}.web-roadmap-items article{grid-template-columns:24px 1fr}.web-roadmap-items i{grid-column:2}.web-footer{padding:22px 19px;align-items:flex-start;flex-direction:column;gap:8px}.web-footer p{margin:0}.web-hero-actions{align-items:flex-start;flex-direction:column;gap:15px}.web-task-toolbar{align-items:flex-start;gap:8px;flex-direction:column}.web-ocr-result>div{align-items:flex-start;flex-wrap:wrap}}
+
+
+/* Managed local AI installation */
+.managed-runtime-panel{margin:22px 0 20px;padding:22px;border:1px solid #9b91ef38;border-radius:13px;background:linear-gradient(125deg,#8d80ed12,#ffffff04)}
+.managed-runtime-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
+.managed-runtime-heading small{color:#aaa0f4;font-size:9px;letter-spacing:1.5px}
+.managed-runtime-heading h2{margin:8px 0 6px;color:#f1efff;font-size:19px;font-weight:600;letter-spacing:-.3px}
+.managed-runtime-heading p{margin:0;color:#929ab2;font-size:11px;line-height:1.7;max-width:640px}
+.managed-ready,.managed-pending{flex:none;padding:7px 10px;border-radius:30px;font-size:8px;letter-spacing:1px;border:1px solid #ffffff20;color:#aab0c4}
+.managed-ready{color:#91d2b1;border-color:#91d2b144;background:#91d2b10d}
+.managed-runtime-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:18px}
+.managed-runtime-stats>div{padding:12px;border:1px solid #ffffff15;border-radius:8px;background:#ffffff05}
+.managed-runtime-stats b,.managed-runtime-stats small{display:block}
+.managed-runtime-stats b{font-size:10px;color:#e0deef}
+.managed-runtime-stats small{margin-top:5px;font-size:9px;color:#8c94ab;line-height:1.5}
+.managed-progress{margin-top:15px;padding:12px;border-radius:8px;background:#080b15;border:1px solid #ffffff13}
+.managed-progress>div{display:flex;justify-content:space-between;gap:10px;color:#d7d4ee;font-size:10px}
+.managed-progress progress{display:block;width:100%;height:7px;margin:10px 0 6px;accent-color:#9d92f1}
+.managed-progress small,.managed-runtime-note{color:#818aa3;font-size:9px;line-height:1.7}
+.managed-runtime-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:15px}
+.managed-runtime-note{margin:12px 0 0}
+@media(max-width:760px){.managed-runtime-heading{flex-direction:column}.managed-runtime-stats{grid-template-columns:1fr}.managed-runtime-actions>*{width:100%}}
