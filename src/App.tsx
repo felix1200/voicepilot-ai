@@ -22,6 +22,19 @@ type LocalInstallStatus = {
   modelDownloadBytes: number;
   modelDownloadTotalBytes: number;
 };
+
+function localDownloadBytes(status: LocalInstallStatus): number {
+  return status.runtimeInstalled ? status.modelDownloadBytes : status.runtimeDownloadBytes;
+}
+function localDownloadTotal(status: LocalInstallStatus): number {
+  return status.runtimeInstalled ? status.modelDownloadTotalBytes : status.runtimeDownloadTotalBytes;
+}
+function localDownloadPercent(status: LocalInstallStatus): number {
+  return Math.min(100, Math.round((localDownloadBytes(status) / Math.max(1, localDownloadTotal(status))) * 100));
+}
+function localDownloadLabel(status: LocalInstallStatus): string {
+  return status.runtimeInstalled ? "Downloading Qwen3 model" : "Downloading local AI runtime";
+}
 type Activity = { id: string; task: string; createdAt: number; status: "saved-local" };
 type TaskPlan = { summary: string; steps: { title: string; detail: string }[] };
 type SpeechResultLike = { transcript: string };
@@ -303,9 +316,9 @@ export default function App() {
                 </div>
                 {localInstallStatus && (localInstallStatus.installing || installRequestActive || localInstallStatus.modelDownloadBytes > 0) && !localInstallStatus.modelInstalled && (
                   <div className="managed-progress">
-                    <div><span>{localInstallStatus.runtimeInstalled ? "Downloading Qwen3 model" : "Downloading local AI runtime"}</span><b>{Math.min(100, Math.round((localInstallStatus.modelDownloadBytes / Math.max(1, localInstallStatus.modelDownloadTotalBytes)) * 100))}%</b></div>
-                    <progress max={100} value={localInstallStatus.modelInstalled ? 100 : Math.min(100, (localInstallStatus.modelDownloadBytes / Math.max(1, localInstallStatus.modelDownloadTotalBytes)) * 100)} />
-                    <small>{(localInstallStatus.modelDownloadBytes / 1024 / 1024).toFixed(0)} MB of {(localInstallStatus.modelDownloadTotalBytes / 1024 / 1024).toFixed(0)} MB · Download resumes after interruption</small>
+                    <div><span>{localDownloadLabel(localInstallStatus)}</span><b>{localDownloadPercent(localInstallStatus)}%</b></div>
+                    <progress max={100} value={localInstallStatus.modelInstalled ? 100 : localDownloadPercent(localInstallStatus)} />
+                    <small>{(localDownloadBytes(localInstallStatus) / 1024 / 1024).toFixed(0)} MB of {(localDownloadTotal(localInstallStatus) / 1024 / 1024).toFixed(0)} MB · Download resumes after interruption</small>
                   </div>
                 )}
                 <div className="managed-runtime-actions">
