@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createWorker } from "tesseract.js";
 
 type WebTask = { id: string; text: string; createdAt: number; done: boolean };
@@ -26,6 +26,7 @@ export default function WebApp() {
   const [ocrProgress, setOcrProgress] = useState(0);
   const [ocrLanguage, setOcrLanguage] = useState<"eng" | "chi_sim" | "eng+chi_sim">("eng+chi_sim");
   const [installPrompt, setInstallPrompt] = useState<Event | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks)); }
@@ -115,7 +116,7 @@ export default function WebApp() {
             <button className={filter === "all" ? "selected" : ""} onClick={() => setFilter("all")}>All <b>{tasks.length}</b></button>
             <button className={filter === "open" ? "selected" : ""} onClick={() => setFilter("open")}>Open <b>{tasks.filter((task) => !task.done).length}</b></button>
             <button className={filter === "done" ? "selected" : ""} onClick={() => setFilter("done")}>Completed <b>{tasks.filter((task) => task.done).length}</b></button>
-          </div><button className="web-text-button" onClick={() => { if (tasks.length && window.confirm("Clear all tasks saved in this browser?")) setTasks([]); }}>Clear all</button></div>
+          </div><div className="web-task-actions"><button className="web-text-button" onClick={exportTasks}>↓ Export</button><button className="web-text-button" onClick={() => importInputRef.current?.click()}>↑ Import</button><input ref={importInputRef} type="file" accept="application/json,.json" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void importTasks(file); }}/><button className="web-text-button" onClick={() => { if (tasks.length && window.confirm("Clear all tasks saved in this browser?")) setTasks([]); }}>Clear all</button></div></div>
           <div className="web-task-list">
             {visibleTasks.length === 0 ? <div className="web-empty"><span>✳</span><b>{filter === "done" ? "Nothing completed yet" : "Your workspace is clear"}</b><p>Add a task above to get started.</p></div> :
               visibleTasks.map((task) => <article className={task.done ? "web-task done" : "web-task"} key={task.id}><button className="web-check" aria-label={task.done ? "Mark as open" : "Mark as completed"} onClick={() => toggleTask(task.id)}>{task.done ? "✓" : ""}</button><div><b>{task.text}</b><small>{new Date(task.createdAt).toLocaleString()}</small></div><button className="web-delete" aria-label="Delete task" onClick={() => setTasks((current) => current.filter((item) => item.id !== task.id))}>×</button></article>)
