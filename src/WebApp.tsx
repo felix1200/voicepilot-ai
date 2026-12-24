@@ -78,6 +78,7 @@ export default function WebApp() {
           ? (parsed as { tasks: unknown }).tasks
           : null;
       if (!Array.isArray(records)) throw new Error("This is not a VoicePilot task backup.");
+      if (records.length > 2000) throw new Error("Backup contains too many records (maximum 2,000).");
       const imported: WebTask[] = records
         .filter((item): item is Record<string, unknown> =>
           !!item && typeof item === "object" &&
@@ -92,12 +93,13 @@ export default function WebApp() {
           done: item.done === true,
         }));
       if (!imported.length) throw new Error("No valid tasks were found in this backup.");
+      const cappedImported = imported.sort((a, b) => b.createdAt - a.createdAt).slice(0, 200);
       setTasks((current) => {
         const byId = new Map(current.map((task) => [task.id, task]));
-        imported.forEach((task) => byId.set(task.id, task));
+        cappedImported.forEach((task) => byId.set(task.id, task));
         return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt).slice(0, 200);
       });
-      setNotice(`Imported ${imported.length} task${imported.length === 1 ? "" : "s"}. Your browser keeps the data locally.`);
+      setNotice(`Imported ${cappedImported.length} task${cappedImported.length === 1 ? "" : "s"}. Your browser keeps the data locally.`);
     } catch (error) {
       setNotice(`Import failed: ${String(error)}`);
     } finally {
