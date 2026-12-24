@@ -1,7 +1,8 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{fs, net::IpAddr, path::PathBuf, time::{Duration, SystemTime, UNIX_EPOCH}};
+use url::Url;
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
@@ -353,6 +354,27 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_website_url_policy_blocks_unsafe_targets() {
+        assert!(validate_public_web_url("https://example.com/path").is_ok());
+        assert!(validate_public_web_url("http://example.org").is_ok());
+        assert!(validate_public_web_url("javascript:alert(1)").is_err());
+        assert!(validate_public_web_url("file:///C:/Windows/win.ini").is_err());
+        assert!(validate_public_web_url("https://user:pass@example.com").is_err());
+        assert!(validate_public_web_url("http://localhost:3000").is_err());
+        assert!(validate_public_web_url("http://127.0.0.1").is_err());
+        assert!(validate_public_web_url("http://192.168.1.1").is_err());
+        assert!(validate_public_web_url("http://10.0.0.1").is_err());
+        assert!(validate_public_web_url("http://[::1]").is_err());
+        assert!(validate_public_web_url("https://printer.local").is_err());
+    }
+
+    #[test]
+    fn website_open_requires_explicit_confirmation() {
+        let result = open_website("https://example.com".into(), false);
+        assert!(result.is_err());
+    }
 
     #[test]
     fn shell_commands_are_never_allowed() {

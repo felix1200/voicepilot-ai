@@ -45,7 +45,7 @@ type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("assistant");
-  const [task, setTask] = useState("");
+  const [task, setTask] = useState("");\n  const [websiteUrl, setWebsiteUrl] = useState("");\n  const [openingWebsite, setOpeningWebsite] = useState(false);
   const [notice, setNotice] = useState("");
   const [activity, setActivity] = useState<Activity[]>([]);
   const [runtimeLabel, setRuntimeLabel] = useState("Checking desktop runtime…");
@@ -150,6 +150,30 @@ export default function App() {
       setListening(true); recognition.start();
     } catch (error) { setListening(false); setNotice("Could not start voice input: " + String(error)); }
   }
+  async function openWebsite() {
+    const candidate = websiteUrl.trim();
+    if (!candidate || openingWebsite || getPlatformKind() !== "desktop") return;
+    const confirmed = window.confirm(
+      "Open this website in your default browser?\\n\\n" +
+      candidate +
+      "\\n\\nOnly public HTTP/HTTPS websites are allowed. VoicePilot will not run commands or change files."
+    );
+    if (!confirmed) return;
+    setOpeningWebsite(true);
+    setNotice("");
+    try {
+      const message = await desktopInvoke<string>("open_website", {
+        url: candidate,
+        userConfirmed: true
+      });
+      setNotice(message);
+    } catch (error) {
+      setNotice("Website was not opened: " + String(error));
+    } finally {
+      setOpeningWebsite(false);
+    }
+  }
+
   async function submit() {
     const value = task.trim();
     if (!value || saving || planning) return;

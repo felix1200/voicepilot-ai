@@ -65,3 +65,15 @@
 .managed-runtime-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:15px}
 .managed-runtime-note{margin:12px 0 0}
 @media(max-width:760px){.managed-runtime-heading{flex-direction:column}.managed-runtime-stats{grid-template-columns:1fr}.managed-runtime-actions>*{width:100%}}
+
+
+/* Explicitly confirmed, allowlisted desktop action */
+.safe-action-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.9fr);align-items:center;gap:22px;margin:18px 0 20px;padding:17px 19px;border:1px solid #91d2b13b;border-radius:11px;background:linear-gradient(110deg,#91d2b10d,#ffffff04)}
+.safe-action-panel>div:first-child>small{display:block;color:#91d2b1;font-size:8px;letter-spacing:1.25px}
+.safe-action-panel>div:first-child>b{display:block;margin-top:7px;color:#eeeef8;font-size:13px}
+.safe-action-panel>div:first-child>p{max-width:560px;margin:6px 0 0;color:#8992aa;font-size:9px;line-height:1.6}
+.safe-action-controls{display:flex;gap:8px;align-items:center}
+.safe-action-controls input{width:100%;min-width:0;padding:11px 12px;border:1px solid #ffffff24;border-radius:7px;background:#090d18;color:#eee;font-size:10px;outline:none}
+.safe-action-controls input:focus{border-color:#91d2b188}
+.safe-action-controls button{white-space:nowrap}
+@media(max-width:760px){.safe-action-panel{grid-template-columns:1fr}.safe-action-controls{align-items:stretch;flex-direction:column}.safe-action-controls button{width:100%}}
