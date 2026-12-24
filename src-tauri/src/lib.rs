@@ -218,7 +218,9 @@ fn validate_public_web_url(input: &str) -> Result<Url, String> {
     {
         return Err("Local network and device addresses are blocked in this release.".into());
     }
-    if let Ok(ip) = host.parse::<IpAddr>() {
+    // Url::host_str() keeps brackets around IPv6 literals, so remove them before parsing.
+    let ip_host = host.strip_prefix('[').and_then(|value| value.strip_suffix(']')).unwrap_or(&host);
+    if let Ok(ip) = ip_host.parse::<IpAddr>() {
         let is_non_public = match ip {
             IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local()
                 || ip.is_unspecified() || ip.is_multicast(),
