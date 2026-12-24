@@ -45,7 +45,9 @@ type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("assistant");
-  const [task, setTask] = useState("");\n  const [websiteUrl, setWebsiteUrl] = useState("");\n  const [openingWebsite, setOpeningWebsite] = useState(false);
+  const [task, setTask] = useState("");
+  const [websiteUrl, setWebsiteUrl] = useState("");
+  const [openingWebsite, setOpeningWebsite] = useState(false);
   const [notice, setNotice] = useState("");
   const [activity, setActivity] = useState<Activity[]>([]);
   const [runtimeLabel, setRuntimeLabel] = useState("Checking desktop runtime…");
@@ -154,9 +156,9 @@ export default function App() {
     const candidate = websiteUrl.trim();
     if (!candidate || openingWebsite || getPlatformKind() !== "desktop") return;
     const confirmed = window.confirm(
-      "Open this website in your default browser?\\n\\n" +
+      "Open this website in your default browser?\n\n" +
       candidate +
-      "\\n\\nOnly public HTTP/HTTPS websites are allowed. VoicePilot will not run commands or change files."
+      "\n\nOnly public HTTP/HTTPS websites are allowed. VoicePilot will not run commands or change files."
     );
     if (!confirmed) return;
     setOpeningWebsite(true);
@@ -317,6 +319,15 @@ export default function App() {
             <div className="kicker">—　YOUR DESKTOP, IN YOUR CONTROL</div>
             <h1>What would you like<br/>to get <em>done?</em></h1>
             <p className="intro">Describe an outcome. Your local AI will turn it into a plan for you to review.</p>
+            {getPlatformKind() === "desktop" && (
+              <section className="safe-action-panel">
+                <div><small>CONTROLLED DESKTOP ACTION · FIRST TOOL</small><b>Open a website</b><p>VoicePilot can open a public website after you review the address and confirm. No shell commands, file access, or background actions are enabled.</p></div>
+                <div className="safe-action-controls">
+                  <input type="url" value={websiteUrl} onChange={event => setWebsiteUrl(event.target.value)} onKeyDown={event => { if (event.key === "Enter") void openWebsite(); }} placeholder="https://example.com" aria-label="Website address" />
+                  <button className="send" disabled={!websiteUrl.trim() || openingWebsite} onClick={() => void openWebsite()}>{openingWebsite ? "Opening…" : "Review & open ↗"}</button>
+                </div>
+              </section>
+            )}
             <div className="composer">
               <textarea value={task} onChange={e => setTask(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void createPlan(); } }} placeholder="Describe a task… e.g. Help me organize a project checklist" aria-label="Describe a task"/>
               <footer><small>↵ Generate a plan · Shift + ↵ New line</small><div><select aria-label="Voice input language" value={voiceLanguage} onChange={e => setVoiceLanguage(e.target.value as typeof voiceLanguage)} disabled={listening}><option value="en-US">Voice · English</option><option value="zh-CN">语音 · 中文</option></select><button className={listening ? "voice listening" : "voice"} onClick={toggleVoiceInput} aria-pressed={listening}>{listening ? "■ Stop listening" : "◉ Voice input"}</button><button className="save-task" disabled={!task.trim() || saving || planning} onClick={() => void submit()}>{saving ? "Saving…" : "Save task"}</button><button className="send" disabled={!task.trim() || saving || planning} onClick={() => void createPlan()}>{planning ? "Planning…" : "Plan with local AI　↗"}</button></div></footer>

@@ -194,6 +194,56 @@ fn evaluate_action_proposal(proposal: ActionProposal) -> Result<PolicyDecision, 
     })
 }
 
+
+/// Opens a user-supplied public website in the default browser.
+/// This is the only external desktop action enabled in the MVP.
+fn validate_public_web_url(input: &str) -> Result<Url, String> {
+    let input = input.trim();
+    if input.is_empty() || input.len() > 2048 {
+        return Err("Enter a website address up to 2048 characters.".into());
+    }
+    let parsed = Url::parse(input)
+        .map_err(|_| "Enter a complete website address beginning with https:// or http://.".to_string())?;
+    if parsed.scheme() != "https" && parsed.scheme() != "http" {
+        return Err("For safety, VoicePilot can only open HTTP or HTTPS websites.".into());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Website addresses containing embedded usernames or passwords are blocked.".into());
+    }
+    let host = parsed.host_str()
+        .ok_or_else(|| "The website address must include a public hostname.".to_string())?
+        .to_ascii_lowercase();
+    if host == "localhost" || host.ends_with(".localhost")
+        || host.ends_with(".local") || host.ends_with(".internal")
+    {
+        return Err("Local network and device addresses are blocked in this release.".into());
+    }
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        let is_non_public = match ip {
+            IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local()
+                || ip.is_unspecified() || ip.is_multicast(),
+            IpAddr::V6(ip) => ip.is_loopback() || ip.is_unspecified() || ip.is_unique_local()
+                || ip.is_unicast_link_local() || ip.is_multicast(),
+        };
+        if is_non_public {
+            return Err("Private or local IP addresses are blocked.".into());
+        }
+    }
+    Ok(parsed)
+}
+
+#[tauri::command]
+fn open_website(url: String, user_confirmed: bool) -> Result<String, String> {
+    if !user_confirmed {
+        return Err("Opening a website requires explicit user confirmation.".into());
+    }
+    let safe_url = validate_public_web_url(&url)?;
+    let host = safe_url.host_str().unwrap_or("website").to_string();
+    open::that_detached(safe_url.as_str())
+        .map_err(|_| "Windows could not open the website in the default browser.".to_string())?;
+    Ok(format!("Opened {host} in your default browser."))
+}
+
 #[tauri::command]
 async fn get_ollama_status() -> OllamaStatus {
     local_ai::OllamaProvider::new().status().await
@@ -328,6 +378,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_runtime_status,
+            open_website,
             get_ollama_status,
             get_local_runtime_manifest,
             get_local_ai_install_status,
