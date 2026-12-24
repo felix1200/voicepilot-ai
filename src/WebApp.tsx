@@ -55,6 +55,56 @@ export default function WebApp() {
     setTasks((current) => current.map((task) => task.id === id ? { ...task, done: !task.done } : task));
   }
 
+  function exportTasks() {
+    const payload = JSON.stringify({ schemaVersion: 1, exportedAt: new Date().toISOString(), tasks }, null, 2);
+    const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `voicepilot-tasks-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setNotice(`Exported ${tasks.length} task${tasks.length === 1 ? "" : "s"} to a JSON backup.`);
+  }
+
+  async function importTasks(file: File) {
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new Error("Backup file is too large (maximum 2 MB).");
+      const parsed: unknown = JSON.parse(await file.text());
+      const records = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === "object" && "tasks" in parsed
+          ? (parsed as { tasks: unknown }).tasks
+          : null;
+      if (!Array.isArray(records)) throw new Error("This is not a VoicePilot task backup.");
+      const imported: WebTask[] = records
+        .filter((item): item is Record<string, unknown> =>
+          !!item && typeof item === "object" &&
+          typeof (item as Record<string, unknown>).text === "string" &&
+          ((item as Record<string, unknown>).text as string).trim().length > 0 &&
+          ((item as Record<string, unknown>).text as string).length <= 5000
+        )
+        .map((item) => ({
+          id: typeof item.id === "string" ? item.id : (crypto.randomUUID?.() ?? String(Date.now())),
+          text: (item.text as string).trim(),
+          createdAt: typeof item.createdAt === "number" && Number.isFinite(item.createdAt) ? item.createdAt : Date.now(),
+          done: item.done === true,
+        }));
+      if (!imported.length) throw new Error("No valid tasks were found in this backup.");
+      setTasks((current) => {
+        const byId = new Map(current.map((task) => [task.id, task]));
+        imported.forEach((task) => byId.set(task.id, task));
+        return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt).slice(0, 200);
+      });
+      setNotice(`Imported ${imported.length} task${imported.length === 1 ? "" : "s"}. Your browser keeps the data locally.`);
+    } catch (error) {
+      setNotice(`Import failed: ${String(error)}`);
+    } finally {
+      if (importInputRef.current) importInputRef.current.value = "";
+    }
+  }
+
   async function runOcr() {
     if (!ocrFile || ocrBusy) return;
     if (!ocrFile.type.startsWith("image/")) { setNotice("Please select an image file."); return; }
