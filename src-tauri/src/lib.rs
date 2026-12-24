@@ -6,6 +6,7 @@ use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
 mod local_ai;
+mod local_runtime;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -211,6 +212,11 @@ fn build_ollama_status(installed_models: Vec<String>) -> OllamaStatus {
 }
 
 #[tauri::command]
+fn get_local_runtime_manifest() -> local_runtime::RuntimeManifest {
+    local_runtime::recommended_manifest()
+}
+
+#[tauri::command]
 async fn plan_task(task: String, model: Option<String>) -> Result<TaskPlan, String> {
     local_ai::OllamaProvider::new().generate_plan(task, model).await
 }
@@ -275,6 +281,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_runtime_status,
             get_ollama_status,
+            get_local_runtime_manifest,
             evaluate_action_proposal,
             plan_task,
             analyze_image,
