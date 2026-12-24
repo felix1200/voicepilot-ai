@@ -11,9 +11,9 @@
 
 ## Phase 1 — Architecture refactor
 
-- [ ] Introduce typed platform service interfaces.
-- [ ] Move Tauri IPC calls out of shared React UI into desktop adapters.
-- [ ] Add web adapter with explicit unsupported-capability results.
+- [x] Introduce a typed platform capability boundary and desktop invoke guard (full UI migration remains outstanding).
+- [ ] Move all Tauri IPC calls out of the desktop UI into dedicated feature adapters.
+- [x] Add browser capability detection and explicit desktop-only capability rejection.
 - [ ] Add provider-neutral AI request/response contracts.
 - [ ] Add structured, privacy-safe error handling.
 - [ ] Preserve all existing desktop behavior during refactor.
@@ -36,19 +36,19 @@
 - [ ] Implement server-side quota reservation, usage ledger and idempotency.
 - [ ] Add privacy controls, rate limits and observability.
 - [ ] Deploy web client and API to production with preview environments.
-- [ ] Add PWA manifest/install support and verify browser limitations.
+- [x] Add PWA manifest, install metadata, service-worker cache and offline navigation fallback.\n- [ ] Verify installability and offline behavior in Chrome/Edge on real devices.\n- [x] Add local task JSON export/import with validation (browser profile only).
 
 ## Phase 4 — Shared identity and entitlements
 
 - [ ] Define stable internal account IDs independent of OAuth provider.
 - [ ] Support multiple login methods linked safely to one account.
 - [ ] Share entitlement and usage contracts across Web and desktop.
-- [ ] Add account data export and deletion workflows.
+- [ ] Add account data export and deletion workflows (local task backup exists; account export/deletion awaits auth backend).
 - [ ] Test cross-device consistency and tenant isolation.
 
 ## Phase 5 — Monetization readiness (still disabled)
 
-- [ ] Implement provider-neutral billing contracts and disabled no-op adapter.
+- [x] Specify provider-neutral billing contracts and disabled no-op adapter behavior (implementation remains pending).
 - [ ] Add feature flags and server-side kill switch.
 - [ ] Select provider only after traffic and business validation.
 - [ ] Complete legal and operational payment checklist.
