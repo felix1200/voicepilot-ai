@@ -236,8 +236,36 @@ async fn install_local_ai_assets(app: AppHandle) -> Result<local_runtime::Instal
 }
 
 #[tauri::command]
-async fn plan_task(task: String, model: Option<String>) -> Result<TaskPlan, String> {
-    local_ai::OllamaProvider::new().generate_plan(task, model).await
+async fn get_local_ai_server_status() -> bool {
+    local_runtime::server_running()
+}
+
+#[tauri::command]
+async fn start_local_ai_server(app: AppHandle) -> Result<bool, String> {
+    let root = app.path().app_data_dir()
+        .map_err(|e| format!("Cannot resolve app data directory: {e}"))?
+        .join("ai-runtime");
+    tauri::async_runtime::spawn_blocking(move || local_runtime::start_server(&root))
+        .await
+        .map_err(|e| format!("Local AI startup task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn stop_local_ai_server() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(local_runtime::stop_server)
+        .await
+        .map_err(|e| format!("Local AI shutdown task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn plan_task(app: AppHandle, task: String, _model: Option<String>) -> Result<TaskPlan, String> {
+    let root = app.path().app_data_dir()
+        .map_err(|e| format!("Cannot resolve app data directory: {e}"))?
+        .join("ai-runtime");
+    tauri::async_runtime::spawn_blocking(move || local_runtime::start_server(&root))
+        .await
+        .map_err(|e| format!("Local AI startup task failed: {e}"))??;
+    local_ai::LlamaCppProvider::new().generate_plan(task).await
 }
 
 /// Sends a user-selected image only to the local Ollama vision endpoint.
@@ -303,6 +331,9 @@ pub fn run() {
             get_local_runtime_manifest,
             get_local_ai_install_status,
             install_local_ai_assets,
+            get_local_ai_server_status,
+            start_local_ai_server,
+            stop_local_ai_server,
             evaluate_action_proposal,
             plan_task,
             analyze_image,

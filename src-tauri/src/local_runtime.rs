@@ -8,6 +8,8 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{Mutex, OnceLock},
     time::Duration,
 };
 use zip::ZipArchive;
@@ -229,6 +231,72 @@ fn copy_dir_all(source: &Path, destination: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+
+static LLAMA_SERVER: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
+
+fn server_process() -> &'static Mutex<Option<Child>> {
+    LLAMA_SERVER.get_or_init(|| Mutex::new(None))
+}
+
+pub fn start_server(root: &Path) -> Result<bool, String> {
+    let manifest = recommended_manifest();
+    let (runtime_dir, _, _, model_path) = asset_paths(root);
+    let executable = runtime_dir.join(manifest.runtime.executable);
+    if !executable.is_file() || !model_path.is_file() {
+        return Err("Local AI is not installed yet. Install the runtime and model first.".into());
+    }
+    let mut guard = server_process().lock().map_err(|_| "Local AI process state is unavailable.".to_string())?;
+    if let Some(child) = guard.as_mut() {
+        match child.try_wait() {
+            Ok(None) => return Ok(true),
+            Ok(Some(_)) => { *guard = None; }
+            Err(error) => return Err(format!("Cannot inspect local AI process: {error}")),
+        }
+    }
+    let child = Command::new(&executable)
+        .current_dir(&runtime_dir)
+        .arg("-m").arg(&model_path)
+        .arg("--host").arg("127.0.0.1")
+        .arg("--port").arg("11435")
+        .arg("-c").arg("4096")
+        .arg("--n-gpu-layers").arg("0")
+        .arg("--no-webui")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("Could not start the managed llama.cpp runtime: {error}"))?;
+    *guard = Some(child);
+    Ok(true)
+}
+
+pub fn stop_server() -> Result<bool, String> {
+    let mut guard = server_process().lock().map_err(|_| "Local AI process state is unavailable.".to_string())?;
+    if let Some(mut child) = guard.take() {
+        match child.try_wait() {
+            Ok(Some(_)) => Ok(false),
+            Ok(None) => {
+                child.kill().map_err(|error| format!("Cannot stop local AI runtime: {error}"))?;
+                let _ = child.wait();
+                Ok(true)
+            }
+            Err(error) => Err(format!("Cannot inspect local AI runtime: {error}")),
+        }
+    } else {
+        Ok(false)
+    }
+}
+
+pub fn server_running() -> bool {
+    let Ok(mut guard) = server_process().lock() else { return false; };
+    if let Some(child) = guard.as_mut() {
+        match child.try_wait() {
+            Ok(None) => true,
+            Ok(Some(_)) | Err(_) => { *guard = None; false }
+        }
+    } else { false }
 }
 
 pub fn install_assets(root: &Path) -> Result<InstallStatus, String> {
