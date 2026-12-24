@@ -29,7 +29,7 @@
 
 ## Phase 3 — Web SaaS MVP
 
-- [ ] Build landing page and responsive authenticated workspace.
+- [x] Build responsive browser workspace/PWA shell (local-only preview; no account/cloud sync yet).\n- [ ] Build landing page and responsive authenticated workspace.
 - [ ] Implement Google + email sign-in and secure sessions.
 - [ ] Add account-scoped tasks and settings.
 - [ ] Add server-side cloud AI gateway and provider secret isolation.

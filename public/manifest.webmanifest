@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "VoicePilot AI",
+  "short_name": "VoicePilot",
+  "description": "A private workspace for tasks and image text extraction.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090c16",
+  "theme_color": "#090c16",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

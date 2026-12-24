@@ -62,3 +62,10 @@ npm run tauri build
 ```
 
 The GitHub Actions workflow builds the Windows NSIS installer, runs the frontend production build and Rust tests, verifies the installer output, and uploads the installer artifact.
+
+
+## Web preview (local-only)
+
+The browser build now provides an installable PWA shell with a local task workspace and in-browser OCR. Tasks are stored in the current browser profile only; they do not sync across devices. OCR processes the selected image in the browser. Google/email sign-in, cloud AI, server-side quotas and account sync are not enabled yet. The Web preview does not provide native Windows automation or local desktop model access.
+
+For local browser development, run `npm install` and `npm run dev`. The PWA install experience and service worker require a production build served over HTTPS (or localhost).
