@@ -352,6 +352,9 @@ fn is_supported_text_control_type(control_type: &str) -> bool {
 #[tauri::command]
 fn execute_voice_command(transcript: String) -> Result<String, String> {
     let spoken = transcript.trim();
+    if contains_multiple_app_groups(spoken) {
+        return Err("目前还不能安全地连续操作多个软件。本次跨应用任务没有执行，请先分别说出每个软件中的单独操作。".into());
+    }
     if spoken.is_empty() || spoken.chars().count() > 2000 {
         return Err("请说一个简短的操作指令（最多 2000 个字符）。".into());
     }
@@ -949,7 +952,14 @@ fn contains_multiple_app_groups(transcript: &str) -> bool {
         ["outlook", "邮件客户端"].as_slice(),
     ];
     let normalized = transcript.to_lowercase();
-    app_groups.iter().filter(|group| group.iter().any(|term| normalized.contains(term))).count() > 1
+    let mentions_multiple_apps =
+        app_groups.iter().filter(|group| group.iter().any(|term| normalized.contains(term))).count() > 1;
+    let describes_sequential_work =
+        ["然后", "接着", "随后", "依次", "再把", "再到", "复制到", "填入", "录入到", "导入到", "发送到", "切换到"]
+            .iter().any(|marker| normalized.contains(marker))
+        || (normalized.contains("first") && normalized.contains("then"))
+        || normalized.contains("and then");
+    mentions_multiple_apps && describes_sequential_work
 }
 
 #[tauri::command]
@@ -1362,8 +1372,15 @@ mod cross_app_guard_tests {
     }
 
     #[test]
-    fn allows_single_app_requests_but_conservatively_blocks_multi_app_mentions() {
+    fn allows_single_app_requests_and_multi_app_discussion() {
         assert!(!contains_multiple_app_groups("打开 Excel 并填写今天的日期"));
-        assert!(contains_multiple_app_groups("帮我解释一下浏览器和 Excel 有什么区别"));
+        assert!(!contains_multiple_app_groups("帮我解释一下浏览器和 Excel 有什么区别"));
+    }
+
+    #[test]
+    fn only_blocks_multi_app_requests_that_describe_a_sequence() {
+        assert!(contains_multiple_app_groups("先用浏览器搜索，再把结果填入 Excel"));
+        assert!(contains_multiple_app_groups("打开微信，然后在 Word 写一份总结"));
+        assert!(!contains_multiple_app_groups("比较一下微信和 Word 的优缺点"));
     }
 }
