@@ -145,7 +145,7 @@ pub fn manage_window(action: &str, target: Option<&str>) -> Result<String, Strin
     let command = match action {
         "maximize" => SW_MAXIMIZE,
         "minimize" => SW_MINIMIZE,
-        "restore" => SW_RESTORE,
+        "restore" | "activate" => SW_RESTORE,
         _ => return Err("不支持的窗口操作。".into()),
     };
 
@@ -198,13 +198,14 @@ pub fn manage_window(action: &str, target: Option<&str>) -> Result<String, Strin
             "maximize" => IsZoomed(hwnd) != 0,
             "minimize" => IsIconic(hwnd) != 0,
             "restore" => IsIconic(hwnd) == 0,
+            "activate" => GetForegroundWindow() == hwnd,
             _ => false,
         }
     };
     if !verified {
         return Err("Windows 已收到窗口操作请求，但无法确认窗口状态已改变。".into());
     }
-    let label = match action { "maximize" => "最大化", "minimize" => "最小化", _ => "还原" };
+    let label = match action { "maximize" => "最大化", "minimize" => "最小化", "activate" => "切换到前台", _ => "还原" };
     Ok(format!("已将窗口{label}。"))
 }
 
