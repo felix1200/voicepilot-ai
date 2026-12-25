@@ -69,3 +69,10 @@ CI success confirms frontend build, Rust tests, Windows installer packaging and 
 - Cloud ASR returns text only. Task understanding, policy checks, desktop actions and post-action verification remain inside VoicePilot.
 
 **Current implementation status:** Existing voice input uses browser/WebView SpeechRecognition with automatic restart. Cloud ASR is not yet integrated or benchmarked. Tencent documents 5 hours/month for real-time recognition and says postpaid is disabled by default; Baidu documents free test resources with a one-time allocation model. Actual account eligibility and quota must be checked in the provider console before enabling either service.
+
+
+## 2026-12-25 — Speech audio transport contract
+
+**Decision:** Normalize user-requested microphone clips to PCM16, 16 kHz, mono WAV before provider adapters. Keep capture bounded to 30 seconds per clip and 1 MB per encoded WAV. Native validation rejects malformed, oversized, wrong-rate, stereo, non-PCM or out-of-range audio before any provider request.
+
+**Implementation:** `src/services/speechAudio.ts` captures only after an explicit call, converts browser-recorded audio to the normalized WAV format, and always stops microphone tracks. `src-tauri/src/speech_recognition.rs` validates the encoded WAV without uploading or persisting it. This is a transport foundation only; no cloud provider has been selected or called yet.
