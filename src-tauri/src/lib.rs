@@ -248,8 +248,12 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             Some(("maximize", "最大化"))
         } else if lower.contains("最小化") {
             Some(("minimize", "最小化"))
-        } else if lower.contains("还原窗口") || lower.contains("恢复窗口") || lower.contains("还原当前窗口") {
-            Some(("restore", "还原"))
+        } else if lower.contains("还原当前窗口") {
+            Some(("restore", "还原当前窗口"))
+        } else if lower.contains("还原窗口") {
+            Some(("restore", "还原窗口"))
+        } else if lower.contains("恢复窗口") {
+            Some(("restore", "恢复窗口"))
         } else {
             None
         };
@@ -447,6 +451,11 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             let query = ["搜索网页", "搜索", "打开网页", "打开网站", "打开网址", "浏览器打开"]
                 .iter().find_map(|marker| spoken.find(marker).map(|i| spoken[i + marker.len()..].trim()))
                 .unwrap_or("");
+            if query.is_empty() && lower.contains("打开浏览器") {
+                open::that_detached("https://www.google.com")
+                    .map_err(|e| format!("无法打开默认浏览器：{e}"))?;
+                return Ok("已打开默认浏览器。".into());
+            }
             if query.is_empty() {
                 return Err("可以说：打开 https://example.com，或搜索人工智能新闻。".into());
             }
