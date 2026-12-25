@@ -417,7 +417,7 @@ export default function App() {
             <p className="intro">直接说出你想完成的事情，VoicePilot 会尽力帮你操作电脑。</p>
             {getPlatformKind() === "desktop" && (
               <section className="safe-action-panel">
-                <div><small>VOICE-FIRST DESKTOP CONTROL</small><b>Say it. Let your PC do it.</b><p>优先试试：“搜索今天的 AI 新闻”、“微信给张三发消息下午三点开会”、“Excel记录 日期，项目，数量，备注”。微信只填写草稿，不会自动发送；Excel 从当前选中单元格开始填写。</p></div>
+                <div><small>VOICE-FIRST DESKTOP CONTROL</small><b>Say it. Let your PC do it.</b><p>优先试试：“搜索今天的 AI 新闻”、“微信给张三发消息下午三点开会”、“Excel记录 日期，项目，数量，备注”。微信指令末尾明确说“然后发送”时会直接发送；Excel 从当前选中单元格开始填写。</p></div>
                 <div className="safe-action-controls">
                   <input type="url" value={websiteUrl} onChange={event => setWebsiteUrl(event.target.value)} onKeyDown={event => { if (event.key === "Enter") void openWebsite(); }} placeholder="https://example.com" aria-label="Website address" />
                   <button className="send" disabled={!websiteUrl.trim() || openingWebsite} onClick={() => void openWebsite()}>{openingWebsite ? "Opening…" : "Review & open ↗"}</button>
@@ -428,7 +428,7 @@ export default function App() {
               <textarea value={task} onChange={e => setTask(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void createPlan(); } }} placeholder="例如：帮我搜索今天的 AI 新闻，或把这条数据记入 Excel" aria-label="Describe a task"/>
               <footer><small>输入任务，或点击右侧按钮开始说话</small><div><select aria-label="Voice input language" value={voiceLanguage} onChange={e => setVoiceLanguage(e.target.value as typeof voiceLanguage)} disabled={voiceSessionActive}><option value="en-US">Voice · English</option><option value="zh-CN">语音 · 中文</option></select><button className={listening ? "voice listening" : "voice"} onClick={toggleVoiceInput} aria-pressed={listening}>{voiceSessionActive ? "停止语音助手" : voiceExecuting ? "正在处理…" : "🎙 开始语音助手"}</button><button className="save-task" disabled={!task.trim() || saving || planning} onClick={() => void submit()}>{saving ? "正在保存…" : "保存记录"}</button><button className="send" disabled={!task.trim() || saving || planning} onClick={() => void createPlan()}>{planning ? "正在理解…" : "理解任务　↗"}</button></div></footer>
             </div>
-            <p className="voice-privacy">启动语音助手后可连续说话，无需每次重新点击。识别能力取决于 Windows WebView 的语音服务支持；发送、删除等重要操作仍需确认。</p>
+            <p className="voice-privacy">启动语音助手后可连续说话，无需每次重新点击。识别能力取决于 Windows WebView 的语音服务支持；发送、提交、删除和保存等操作按你明确说出的指令执行。</p>
             {notice && <p className="notice" role="status">{notice}</p>}
             {plan && <section className="plan-panel" aria-live="polite"><div className="plan-heading"><div><small>任务建议</small><h2>{plan.summary}</h2></div><span>供你确认</span></div><ol>{plan.steps.map((step, index) => <li key={index}><b>{step.title}</b><p>{step.detail}</p></li>)}</ol><p className="plan-safety">这是操作建议，目前尚未执行电脑操作。</p></section>}
             <details className="advanced-tools">
