@@ -913,6 +913,8 @@ mod tests {
         assert_eq!(spoken_safe_button_click_query("点击搜索按钮"), Some("搜索"));
         assert_eq!(spoken_safe_button_click_query("请单击 刷新"), Some("刷新"));
         assert_eq!(spoken_safe_button_click_query("点击"), None);
+        assert_eq!(spoken_safe_button_click_query("确认点击搜索按钮"), None);
+        assert_eq!(spoken_safe_button_click_query("不要点击搜索按钮"), None);
         assert_eq!(spoken_safe_button_click_query("点击搜索按钮然后删除文件"), None);
     }
 
