@@ -78,6 +78,7 @@ export default function App() {
   const [savingTencentCredentials, setSavingTencentCredentials] = useState(false);
   const [testingTencentAsr, setTestingTencentAsr] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const speechAbortRef = useRef<AbortController | null>(null);
   const voiceSessionRef = useRef(false);
   const voiceExecutingRef = useRef(false);
   const restartTimerRef = useRef<number | null>(null);
@@ -218,12 +219,56 @@ export default function App() {
       restartTimerRef.current = null;
     }
     recognitionRef.current?.stop();
+    speechAbortRef.current?.abort();
+    speechAbortRef.current = null;
     setListening(false);
     setNotice("语音助手已停止聆听。");
   }
 
-  function toggleVoiceInput() {
+  async function toggleVoiceInput() {
     if (voiceSessionRef.current) { stopVoiceSession(); return; }
+    if (getPlatformKind() === "desktop") {
+      try {
+        const cloudReady = await desktopInvoke<boolean>("has_tencent_asr_credentials");
+        if (cloudReady) {
+          voiceSessionRef.current = true;
+          setVoiceSessionActive(true);
+          setListening(true);
+          setNotice("腾讯云中文语音控制已启动。只在本次会话中采集语音，检测到停顿后发送当前语句识别；点击停止即可结束。");
+          while (voiceSessionRef.current) {
+            const controller = new AbortController();
+            speechAbortRef.current = controller;
+            try {
+              const clip = await recordSpeechWav({
+                maxDurationMs: 30000,
+                silenceTimeoutMs: 1000,
+                noSpeechTimeoutMs: 6000,
+                signal: controller.signal
+              });
+              if (!voiceSessionRef.current) break;
+              setNotice("已采集到语音，正在通过腾讯云识别…");
+              const transcript = await desktopInvoke<string>("recognize_speech_wav", { audioBase64: clip.audioBase64 });
+              if (!voiceSessionRef.current) break;
+              await runVoiceCommand(transcript);
+            } catch (error) {
+              if (!voiceSessionRef.current || controller.signal.aborted) break;
+              const message = String(error);
+              if (message.includes("暂时没有听到语音")) continue;
+              setNotice("云端语音识别暂时不可用：" + message);
+              await new Promise(resolve => window.setTimeout(resolve, 1200));
+            } finally {
+              if (speechAbortRef.current === controller) speechAbortRef.current = null;
+            }
+          }
+          setListening(false);
+          setVoiceSessionActive(false);
+          return;
+        }
+      } catch (error) {
+        setNotice("无法检查腾讯云语音配置：" + String(error));
+        return;
+      }
+    }
     const speechWindow = window as unknown as { SpeechRecognition?: SpeechRecognitionConstructor; webkitSpeechRecognition?: SpeechRecognitionConstructor; };
     const SpeechRecognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
     if (!SpeechRecognition) { setNotice("当前环境暂不支持语音识别。你可以按 Win + H 使用 Windows 语音输入，或改用支持语音的浏览器版本。"); return; }
