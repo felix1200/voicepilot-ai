@@ -1,8 +1,14 @@
 name: Windows desktop build
 
-# Cloud Actions is manual-only while the account Actions budget is set to $0.
-# Use scripts/build-windows-local.ps1 for builds without paid hosted runners.
+concurrency:
+  group: voicepilot-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
