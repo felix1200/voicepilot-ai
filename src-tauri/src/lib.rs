@@ -264,8 +264,8 @@ fn spoken_control_click_target(spoken: &str) -> Option<(String, String)> {
 
 fn split_explicit_send_suffix(message: &str) -> (&str, bool) {
     const SUFFIXES: [&str; 6] = ["然后发送", "并发送", "再发送", "立即发送", "直接发送", "发送出去"];
-    if let Some(suffix) = SUFFIXES.iter().find(|suffix| message.ends_with(**suffix)) {
-        (message.strip_suffix(suffix).unwrap_or(message).trim_end(), true)
+    if let Some(suffix) = SUFFIXES.iter().find(|suffix| message.ends_with(*suffix)) {
+        (message.strip_suffix(*suffix).unwrap_or(message).trim_end(), true)
     } else {
         (message, false)
     }
