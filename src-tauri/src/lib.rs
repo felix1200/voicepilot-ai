@@ -228,6 +228,32 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
         use enigo::{Direction, Enigo, Key, Keyboard, Settings};
         use std::{thread, time::Duration};
 
+        // Common window controls are available for any foreground app.
+        let window_action = if lower.contains("最大化") {
+            Some(("maximize", "最大化"))
+        } else if lower.contains("最小化") {
+            Some(("minimize", "最小化"))
+        } else if lower.contains("还原窗口") || lower.contains("恢复窗口") || lower.contains("还原当前窗口") {
+            Some(("restore", "还原"))
+        } else {
+            None
+        };
+        if let Some((action, marker)) = window_action {
+            let index = spoken.find(marker).unwrap_or(0);
+            let before = spoken[..index].trim()
+                .trim_start_matches("请")
+                .trim_start_matches("把")
+                .trim();
+            let after = spoken[index + marker.len()..].trim();
+            let candidate = if !before.is_empty() { before } else { after };
+            let candidate = candidate
+                .trim_start_matches("当前")
+                .trim_end_matches("窗口")
+                .trim();
+            let target = if candidate.is_empty() || candidate == "当前" { None } else { Some(candidate) };
+            return window_inspection::manage_window(action, target);
+        }
+
         if lower.contains("确认点击") {
             let query = spoken.find("确认点击")
                 .map(|index| spoken[index + "确认点击".len()..].trim())
@@ -324,6 +350,27 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             result?;
             release?;
             Ok(())
+        }
+
+        // Everyday editing shortcuts operate only on the current foreground app.
+        let common_shortcut = if lower == "全选" || lower.contains("全部选中") {
+            Some((Key::A, "已全选当前内容。"))
+        } else if lower == "复制" || lower.contains("复制选中内容") {
+            Some((Key::C, "已复制当前选中内容。"))
+        } else if lower == "粘贴" || lower.contains("粘贴内容") {
+            Some((Key::V, "已执行粘贴。"))
+        } else if lower == "撤销" || lower.contains("撤销上一步") {
+            Some((Key::Z, "已执行撤销。"))
+        } else if lower == "重做" || lower.contains("恢复上一步") {
+            Some((Key::Y, "已执行重做。"))
+        } else if lower == "查找" || lower == "查找内容" {
+            Some((Key::F, "已打开当前应用的查找功能。"))
+        } else {
+            None
+        };
+        if let Some((key, message)) = common_shortcut {
+            shortcut(&mut enigo, key)?;
+            return Ok(message.into());
         }
 
         fn wait_for_foreground_process(allowed: &[&str], app_label: &str) -> Result<(), String> {
@@ -455,6 +502,30 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             return Ok(format!("已向 Excel 当前行填写 {} 个单元格。请检查后保存；VoicePilot 不会覆盖或删除工作簿。", values.len()));
         }
 
+        // Generic text entry is allowed only into a verified, focused, non-password text control.
+        if lower.starts_with("输入") || lower.starts_with("键入") || lower.starts_with("填写") || lower.starts_with("打字") {
+            let text = ["输入", "键入", "填写", "打字"]
+                .iter()
+                .find_map(|marker| spoken.strip_prefix(marker).map(str::trim))
+                .unwrap_or("")
+                .trim_start_matches(|c| c == '：' || c == ':' || c == '，' || c == ',')
+                .trim();
+            if text.is_empty() {
+                return Err("请说出要输入的具体文字。".into());
+            }
+            let context = ui_automation::inspect_focused_control()?;
+            let focused = context.focused;
+            let kind = focused.control_type.to_lowercase();
+            let is_text_control = kind.contains("edit") || kind.contains("编辑")
+                || kind.contains("文本") || kind.contains("document")
+                || kind.contains("文档") || kind.contains("输入");
+            if !focused.is_enabled || !focused.has_keyboard_focus || focused.is_password || !is_text_control {
+                return Err("我没有确认到一个已获得焦点的普通文本输入框。为避免把文字输入到错误位置，本次没有输入。请先点选目标输入框，再说“输入……” 。".into());
+            }
+            enigo.text(text).map_err(|e| format!("文字输入失败：{e}"))?;
+            return Ok(format!("已向当前输入框输入 {} 个字符。尚未提交表单或发送内容。", text.chars().count()));
+        }
+
         // Small compatibility fallback from the previous preview.
         let app = if lower.contains("记事本") || lower.contains("notepad") {
             Some(("notepad.exe", "记事本"))
@@ -464,7 +535,19 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             Some(("mspaint.exe", "画图"))
         } else if lower.contains("文件资源管理器") || lower.contains("资源管理器") || lower.contains("explorer") {
             Some(("explorer.exe", "文件资源管理器"))
-        } else { None }.ok_or_else(|| "初版优先支持浏览网页、微信聊天草稿和 Excel 数据记录。".to_string())?;
+        } else if lower.contains("word") || lower.contains("文字处理") || lower.contains("打开文档软件") {
+            Some(("WINWORD.EXE", "Word"))
+        } else if lower.contains("powerpoint") || lower.contains("幻灯片") {
+            Some(("POWERPNT.EXE", "PowerPoint"))
+        } else if lower.contains("outlook") || lower.contains("邮件客户端") {
+            Some(("OUTLOOK.EXE", "Outlook"))
+        } else if lower.contains("任务管理器") {
+            Some(("taskmgr.exe", "任务管理器"))
+        } else if lower.contains("chrome") || lower.contains("谷歌浏览器") {
+            Some(("chrome.exe", "Chrome"))
+        } else if lower.contains("edge") || lower.contains("微软浏览器") {
+            Some(("msedge.exe", "Edge"))
+        } else { None }.ok_or_else(|| "暂不支持打开这个应用。你可以说：打开记事本、计算器、画图、文件资源管理器、Chrome、Edge、Word、Excel 或 PowerPoint。".to_string())?;
         std::process::Command::new(app.0).spawn().map_err(|e| format!("无法打开{}：{e}", app.1))?;
         let text = ["并输入", "然后输入", "输入"].iter()
             .find_map(|marker| spoken.find(marker).map(|i| spoken[i + marker.len()..].trim()))
