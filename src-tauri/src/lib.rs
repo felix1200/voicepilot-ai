@@ -214,6 +214,22 @@ fn ensure_browser_foreground() -> Result<(), String> {
     }
 }
 
+fn pointer_move_delta(spoken: &str) -> Option<(i32, i32)> {
+    let text = spoken.to_lowercase();
+    let step = if text.contains("一点") || text.contains("小幅") { 35 } else { 100 };
+    if text.contains("鼠标") && (text.contains("向左") || text.contains("左移")) {
+        Some((-step, 0))
+    } else if text.contains("鼠标") && (text.contains("向右") || text.contains("右移")) {
+        Some((step, 0))
+    } else if text.contains("鼠标") && (text.contains("向上") || text.contains("上移")) {
+        Some((0, -step))
+    } else if text.contains("鼠标") && (text.contains("向下") || text.contains("下移")) {
+        Some((0, step))
+    } else {
+        None
+    }
+}
+
 fn is_supported_text_control_type(control_type: &str) -> bool {
     let kind = control_type.to_lowercase();
     kind.contains("edit") || kind.contains("编辑")
@@ -231,7 +247,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
 
     #[cfg(target_os = "windows")]
     {
-        use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+        use enigo::{Axis, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
         use std::{thread, time::Duration};
 
         // Switch to a uniquely identified open window by title or process name.
@@ -367,6 +383,19 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
 
         let mut enigo = Enigo::new(&Settings::default())
             .map_err(|e| format!("键盘控制初始化失败：{e}"))?;
+
+        // Voice-controlled pointer movement: relative movement only; no blind clicking.
+        if let Some((dx, dy)) = pointer_move_delta(lower) {
+            enigo.move_mouse(dx, dy, Coordinate::Rel)
+                .map_err(|e| format!("鼠标移动失败：{e}"))?;
+            return Ok("已按你的语音指令移动鼠标指针。".into());
+        }
+        if lower.contains("鼠标滚轮") || lower.contains("滚动鼠标") {
+            let amount = if lower.contains("向上") || lower.contains("往上") { -3 } else { 3 };
+            enigo.scroll(amount, Axis::Vertical)
+                .map_err(|e| format!("鼠标滚动失败：{e}"))?;
+            return Ok(if amount < 0 { "已向上滚动。" } else { "已向下滚动。" }.into());
+        }
 
         fn shortcut(enigo: &mut Enigo, key: Key) -> Result<(), String> {
             enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
@@ -824,6 +853,15 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_pointer_directions_are_recognized_and_bounded() {
+        assert_eq!(pointer_move_delta("鼠标向左移动"), Some((-100, 0)));
+        assert_eq!(pointer_move_delta("鼠标向右移动一点"), Some((35, 0)));
+        assert_eq!(pointer_move_delta("鼠标向上移动"), Some((0, -100)));
+        assert_eq!(pointer_move_delta("鼠标向下移动"), Some((0, 100)));
+        assert_eq!(pointer_move_delta("打开浏览器"), None);
+    }
 
     #[test]
     fn browser_process_allowlist_is_case_insensitive_and_restrictive() {
