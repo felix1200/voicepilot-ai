@@ -77,3 +77,30 @@
 .safe-action-controls input:focus{border-color:#91d2b188}
 .safe-action-controls button{white-space:nowrap}
 @media(max-width:760px){.safe-action-panel{grid-template-columns:1fr}.safe-action-controls{align-items:stretch;flex-direction:column}.safe-action-controls button{width:100%}}
+
+
+/* Keep the first-run workspace focused on the user's primary job. */
+.advanced-tools {
+  margin-top: 28px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 14px;
+  background: rgba(255,255,255,.025);
+  overflow: hidden;
+}
+.advanced-tools > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 15px 18px;
+  color: var(--muted, #8b929e);
+  font-size: 13px;
+  font-weight: 600;
+  user-select: none;
+}
+.advanced-tools > summary::-webkit-details-marker { display: none; }
+.advanced-tools > summary::after { content: "＋"; float: right; color: var(--muted, #8b929e); }
+.advanced-tools[open] > summary::after { content: "－"; }
+.advanced-tools > :not(summary) { margin-left: 18px; margin-right: 18px; }
+.advanced-tools > .managed-runtime-panel,
+.advanced-tools > .model-panel,
+.advanced-tools > .ocr-panel { margin-top: 18px; }
+.advanced-tools > .cards { margin-bottom: 18px; }

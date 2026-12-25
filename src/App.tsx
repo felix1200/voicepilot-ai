@@ -359,6 +359,8 @@ export default function App() {
             <p className="voice-privacy">语音识别当前依赖 Windows WebView 语音服务，可能联网处理音频。浏览器、微信草稿和 Excel 输入通过本机键盘控制；微信消息不会自动发送，不执行 Shell 命令。</p>
             {notice && <p className="notice" role="status">{notice}</p>}
             {plan && <section className="plan-panel" aria-live="polite"><div className="plan-heading"><div><small>LOCAL AI · DRAFT PLAN</small><h2>{plan.summary}</h2></div><span>REVIEW ONLY</span></div><ol>{plan.steps.map((step, index) => <li key={index}><b>{step.title}</b><p>{step.detail}</p></li>)}</ol><p className="plan-safety">This is a suggestion only. VoicePilot has not opened apps, read files, run commands, or changed your device.</p></section>}
+            <details className="advanced-tools">
+              <summary>高级工具与设置 · 本地 AI、OCR、图像理解</summary>
             <p className="trust">⌑　Task planning runs locally through the managed llama.cpp engine. Your task stays on this device.</p>
             {getPlatformKind() === "desktop" ? (
               <section className="managed-runtime-panel" aria-live="polite">
@@ -408,8 +410,9 @@ export default function App() {
             <div className="sectiontitle"><div><small>GETTING STARTED</small><h2>Built to work with you</h2></div><label>MVP FOUNDATION</label></div>
             <div className="cards">
               <article><i>⌘</i><h3>Natural language</h3><p>Describe an outcome in plain language instead of memorizing commands.</p><small>INTERFACE READY</small></article>
-              <article><i>◈</i><h3>Local-first AI</h3><p>Generate task plans on your device with an installed Ollama model.</p><small>PLANNING INTEGRATION</small></article>
+              <article><i>◈</i><h3>Local-first AI</h3><p>Generate task plans on your device with the managed llama.cpp engine.</p><small>PLANNING INTEGRATION</small></article>
               <article><i>⬡</i><h3>You stay in control</h3><p>Review proposed steps. System actions remain disabled in this release.</p><small>SAFETY BASELINE</small></article>
+            </details>
             </div>
           </div>
         ) : (
