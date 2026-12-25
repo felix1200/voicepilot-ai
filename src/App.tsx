@@ -82,8 +82,9 @@ export default function App() {
   const voiceSessionRef = useRef(false);
   const voiceExecutingRef = useRef(false);
   const restartTimerRef = useRef<number | null>(null);
-  const voiceCommandQueueRef = useRef<string[]>([]);
+  const voiceCommandQueueRef = useRef<Array<{ transcript: string; sessionId: number }>>([]);
   const voiceQueueRunningRef = useRef(false);
+  const voiceSessionIdRef = useRef(0);
 
   async function saveTencentAsrCredentials() {
     if (!tencentSecretId.trim() || !tencentSecretKey.trim() || savingTencentCredentials) return;
@@ -190,45 +191,56 @@ export default function App() {
     });
   }
 
-  async function runVoiceCommand(transcript: string) {
-    if (getPlatformKind() !== "desktop") return;
+  async function runVoiceCommand(transcript: string, sessionId: number) {
+    if (getPlatformKind() !== "desktop" || !voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) return;
     voiceExecutingRef.current = true;
     setVoiceExecuting(true);
     setTask(transcript);
     setNotice("已听到：“" + transcript + "”。正在执行允许的电脑操作…");
     try {
+      // A command already handed to Windows cannot always be interrupted mid-action.
+      // The session token prevents stale results and queued commands from continuing afterward.
       const result = await desktopInvoke<string>("execute_voice_command", { transcript });
+      if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) return;
       setNotice(result);
-      if (voiceSessionRef.current) await speakVoiceFeedback(result);
+      await speakVoiceFeedback(result);
     } catch (error) {
+      if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) return;
       const message = String(error);
       setNotice(message);
-      if (voiceSessionRef.current) await speakVoiceFeedback(message);
+      await speakVoiceFeedback(message);
     } finally {
-      voiceExecutingRef.current = false;
-      setVoiceExecuting(false);
-      if (voiceSessionRef.current) {
-        setNotice("操作已处理。语音助手仍在聆听，你可以继续说下一项任务。");
-      } else {
-        setListening(false);
+      if (sessionId === voiceSessionIdRef.current) {
+        voiceExecutingRef.current = false;
+        setVoiceExecuting(false);
+        if (voiceSessionRef.current) {
+          setNotice("操作已处理。语音助手仍在聆听，你可以继续说下一项任务。");
+        } else {
+          setListening(false);
+        }
       }
     }
   }
 
-  function enqueueVoiceCommand(transcript: string) {
-    voiceCommandQueueRef.current.push(transcript);
+  function enqueueVoiceCommand(transcript: string, sessionId = voiceSessionIdRef.current) {
+    if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) return;
+    voiceCommandQueueRef.current.push({ transcript, sessionId });
     if (voiceQueueRunningRef.current) return;
     voiceQueueRunningRef.current = true;
     void (async () => {
-      while (voiceCommandQueueRef.current.length > 0) {
+      while (voiceSessionRef.current && voiceCommandQueueRef.current.length > 0) {
         const next = voiceCommandQueueRef.current.shift();
-        if (next) await runVoiceCommand(next);
+        if (next && next.sessionId === voiceSessionIdRef.current) {
+          await runVoiceCommand(next.transcript, next.sessionId);
+        }
       }
       voiceQueueRunningRef.current = false;
     })();
   }
 
   function stopVoiceSession() {
+    voiceSessionIdRef.current += 1;
+    voiceCommandQueueRef.current = [];
     voiceSessionRef.current = false;
     setVoiceSessionActive(false);
     if (restartTimerRef.current !== null) {
@@ -249,6 +261,8 @@ export default function App() {
       try {
         const cloudReady = await desktopInvoke<boolean>("has_tencent_asr_credentials");
         if (cloudReady) {
+          voiceSessionIdRef.current += 1;
+          const sessionId = voiceSessionIdRef.current;
           voiceSessionRef.current = true;
           setVoiceSessionActive(true);
           setListening(true);
@@ -267,7 +281,7 @@ export default function App() {
               setNotice("已采集到语音，正在通过腾讯云识别…");
               const transcript = await desktopInvoke<string>("recognize_speech_wav", { audioBase64: clip.audioBase64 });
               if (!voiceSessionRef.current) break;
-              await runVoiceCommand(transcript);
+              await runVoiceCommand(transcript, sessionId);
             } catch (error) {
               if (!voiceSessionRef.current || controller.signal.aborted) break;
               const message = String(error);
@@ -298,13 +312,15 @@ export default function App() {
     const SpeechRecognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
     if (!SpeechRecognition) { setNotice("当前环境暂不支持语音识别。你可以按 Win + H 使用 Windows 语音输入，或改用支持语音的浏览器版本。"); return; }
     try {
+      voiceSessionIdRef.current += 1;
+      const sessionId = voiceSessionIdRef.current;
       voiceSessionRef.current = true;
       setVoiceSessionActive(true);
       const recognition = new SpeechRecognition();
       recognition.lang = voiceLanguage; recognition.continuous = true; recognition.interimResults = false;
       recognition.onresult = (event) => {
         const transcript = Array.from(event.results).slice(event.resultIndex).map((result) => result[0]?.transcript ?? "").join(" ").trim();
-        if (transcript) { enqueueVoiceCommand(transcript); }
+        if (transcript) { enqueueVoiceCommand(transcript, sessionId); }
       };
       recognition.onerror = (event) => {
         const messages: Record<string, string> = { "not-allowed": "麦克风权限被拒绝。请在 Windows 设置中允许麦克风访问。", "no-speech": "暂时没有听到语音，仍会继续聆听。", "audio-capture": "没有检测到麦克风，请连接麦克风后重试。", "network": "语音识别服务暂不可用，请检查网络。" };
