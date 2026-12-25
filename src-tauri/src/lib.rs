@@ -258,6 +258,18 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             Ok(())
         }
 
+        fn wait_for_foreground_process(allowed: &[&str], app_label: &str) -> Result<(), String> {
+            for _ in 0..24 {
+                if let Some(name) = window_inspection::foreground_process_name() {
+                    if allowed.iter().any(|candidate| name.eq_ignore_ascii_case(candidate)) {
+                        return Ok(());
+                    }
+                }
+                thread::sleep(Duration::from_millis(250));
+            }
+            Err(format!("为避免把内容输入到错误的软件，VoicePilot 未能确认 {app_label} 已处于前台，因此没有输入任何内容。请先手动切换到 {app_label} 后重试。"))
+        }
+
         // Browser: open a URL or search phrase without asking the user to type it.
         if lower.contains("浏览器") || lower.contains("网页") || lower.contains("网站")
             || lower.contains("搜索") || lower.contains("打开网址")
@@ -338,6 +350,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 .iter().find_map(|marker| spoken.find(marker).map(|i| spoken[i + marker.len()..].trim()))
                 .unwrap_or("");
             if !recipient.is_empty() && !message.is_empty() {
+                wait_for_foreground_process(&["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"], "微信")?;
                 shortcut(&mut enigo, Key::F)?;
                 thread::sleep(Duration::from_millis(300));
                 enigo.text(recipient).map_err(|e| format!("无法输入微信联系人：{e}"))?;
@@ -364,6 +377,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             if values.is_empty() {
                 return Err("没有识别到要写入 Excel 的数据。".into());
             }
+            wait_for_foreground_process(&["excel.exe"], "Excel")?;
             for (index, value) in values.iter().enumerate() {
                 enigo.text(value).map_err(|e| format!("Excel 单元格输入失败：{e}"))?;
                 if index + 1 < values.len() {
