@@ -173,6 +173,11 @@ fn get_runtime_status() -> RuntimeStatus {
 }
 
 #[tauri::command]
+fn has_tencent_asr_credentials() -> bool {
+    tencent_asr::has_credentials()
+}
+
+#[tauri::command]
 fn save_tencent_asr_credentials(secret_id: String, secret_key: String) -> Result<String, String> {
     tencent_asr::save_credentials(secret_id, secret_key)
 }
@@ -950,6 +955,7 @@ pub fn run() {
             list_tasks,
             clear_tasks,
             validate_speech_audio,
+            has_tencent_asr_credentials,
             save_tencent_asr_credentials,
             recognize_speech_wav
         ])
