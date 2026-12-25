@@ -230,6 +230,19 @@ fn pointer_move_delta(spoken: &str) -> Option<(i32, i32)> {
     }
 }
 
+fn pointer_click_action(spoken: &str) -> Option<(&'static str, u8)> {
+    let text = spoken.to_lowercase();
+    if text.contains("鼠标") && (text.contains("双击") || text.contains("双击一下")) {
+        Some(("left", 2))
+    } else if text.contains("鼠标") && (text.contains("右键") || text.contains("右键单击")) {
+        Some(("right", 1))
+    } else if text.contains("鼠标") && (text.contains("左键") || text.contains("单击") || text.contains("点击")) {
+        Some(("left", 1))
+    } else {
+        None
+    }
+}
+
 fn is_supported_text_control_type(control_type: &str) -> bool {
     let kind = control_type.to_lowercase();
     kind.contains("edit") || kind.contains("编辑")
@@ -247,7 +260,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
 
     #[cfg(target_os = "windows")]
     {
-        use enigo::{Axis, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
+        use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
         use std::{thread, time::Duration};
 
         // Switch to a uniquely identified open window by title or process name.
@@ -383,6 +396,23 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
 
         let mut enigo = Enigo::new(&Settings::default())
             .map_err(|e| format!("键盘控制初始化失败：{e}"))?;
+
+        // Explicit clicks apply only at the current pointer location. The user must first position it.
+        if let Some((button, count)) = pointer_click_action(lower) {
+            let target = if button == "right" { Button::Right } else { Button::Left };
+            for click_index in 0..count {
+                enigo.button(target, Direction::Click)
+                    .map_err(|e| format!("鼠标点击失败：{e}"))?;
+                if click_index + 1 < count {
+                    thread::sleep(Duration::from_millis(120));
+                }
+            }
+            return Ok(match (button, count) {
+                ("right", _) => "已在当前鼠标位置执行右键点击。".into(),
+                (_, 2) => "已在当前鼠标位置执行双击。".into(),
+                _ => "已在当前鼠标位置执行左键点击。".into(),
+            });
+        }
 
         // Voice-controlled pointer movement: relative movement only; no blind clicking.
         if let Some((dx, dy)) = pointer_move_delta(lower) {
@@ -853,6 +883,15 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_pointer_clicks_require_explicit_mouse_action() {
+        assert_eq!(pointer_click_action("鼠标左键单击"), Some(("left", 1)));
+        assert_eq!(pointer_click_action("鼠标右键点击"), Some(("right", 1)));
+        assert_eq!(pointer_click_action("鼠标双击"), Some(("left", 2)));
+        assert_eq!(pointer_click_action("打开浏览器"), None);
+        assert_eq!(pointer_click_action("点击"), None);
+    }
 
     #[test]
     fn voice_pointer_directions_are_recognized_and_bounded() {
