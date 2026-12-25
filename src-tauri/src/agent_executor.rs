@@ -172,8 +172,20 @@ pub fn execute_plan(
                 {
                     return Err(format!("第 {} 步没有确认到目标应用中已聚焦的普通文本框；已完成 {} 个动作，后续操作已停止。", index + 1, outcomes.len()));
                 }
-                let message = crate::execute_voice_command(format!("输入{text}"))?;
-                AgentActionOutcome { action_type: "type_into_focused_control".into(), message, verified: false }
+                // Only claim verification when the field was empty before typing and
+                // UI Automation can read back the exact expected value afterwards.
+                // Existing field contents are never copied into logs, model context, or speech.
+                let can_verify = ui_automation::focused_text_value(expected_process_id)
+                    .as_deref() == Some("");
+                let mut message = crate::execute_voice_command(format!("输入{text}"))?;
+                let verified = can_verify
+                    && ui_automation::focused_text_value(expected_process_id).as_deref() == Some(text.as_str());
+                if verified {
+                    message.push_str(" 已验证输入框内容。");
+                } else {
+                    message.push_str(" 已发送键盘输入，但无法验证最终文本内容。");
+                }
+                AgentActionOutcome { action_type: "type_into_focused_control".into(), message, verified }
             }
         };
         if cancelled.load(Ordering::SeqCst) {
