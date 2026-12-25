@@ -99,13 +99,15 @@ export async function recordSpeechWav(options: { maxDurationMs?: number; signal?
 
     recorder.start(250);
     let stopTimer = 0;
+    let onAbort: (() => void) | undefined;
     const stopRequested = new Promise<void>(resolve => {
       stopTimer = window.setTimeout(resolve, maxDurationMs);
-      signal?.addEventListener("abort", resolve, { once: true });
+      onAbort = resolve;
+      signal?.addEventListener("abort", onAbort, { once: true });
     });
     await stopRequested;
     window.clearTimeout(stopTimer);
-    signal?.removeEventListener("abort", () => undefined);
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
     if (recorder.state !== "inactive") recorder.stop();
     if (signal?.aborted) throw new Error("录音已取消。");
     const blob = await recorded;
