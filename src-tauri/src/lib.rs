@@ -469,7 +469,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             .map_err(|e| format!("键盘控制初始化失败：{e}"))?;
 
         // Explicit clicks apply only at the current pointer location. The user must first position it.
-        if let Some((button, count)) = pointer_click_action(lower) {
+        if let Some((button, count)) = pointer_click_action(&lower) {
             let target = if button == "right" { Button::Right } else { Button::Left };
             for click_index in 0..count {
                 enigo.button(target, Direction::Click)
@@ -486,7 +486,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
         }
 
         // Voice-controlled pointer movement: relative movement only; no blind clicking.
-        if let Some((dx, dy)) = pointer_move_delta(lower) {
+        if let Some((dx, dy)) = pointer_move_delta(&lower) {
             enigo.move_mouse(dx, dy, Coordinate::Rel)
                 .map_err(|e| format!("鼠标移动失败：{e}"))?;
             return Ok("已按你的语音指令移动鼠标指针。".into());
