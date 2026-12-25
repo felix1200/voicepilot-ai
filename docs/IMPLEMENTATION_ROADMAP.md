@@ -90,9 +90,9 @@
 - [x] Select Tencent Cloud real-time ASR as the initial mainland-China cloud provider based on its established voice-input deployments, real-time streaming support, and a clearly advertised zero-cost new-user trial.
 - [x] Skip a three-vendor benchmark to reduce selection and implementation time; keep the provider boundary replaceable.
 - [ ] Add Tencent Cloud real-time ASR adapter; keep provider credentials out of the web UI and client bundle.
-- [ ] Store provider credentials in Windows Credential Manager (never plaintext config or source code).
+- [x] Store provider credentials in Windows Credential Manager (never plaintext config or source code).
 - [ ] Add explicit cloud-recognition indicator and session-scoped microphone capture.
-- [ ] Enforce free-only quota caps and fail closed before any potentially billable request.
+- [x] Enforce a conservative rolling 30-day local cap of 4 hours and fail closed before requests.
 - [ ] Stop cloud audio capture/upload immediately when the user stops the voice session.
 - [ ] Verify Chinese names, app names, punctuation, mixed Chinese-English and multi-step command transcription on a real Windows device.
 - [ ] Keep task understanding, action policy, execution and verification independent from the ASR vendor.
