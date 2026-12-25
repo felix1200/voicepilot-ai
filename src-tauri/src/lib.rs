@@ -167,8 +167,8 @@ fn get_runtime_status() -> RuntimeStatus {
     RuntimeStatus {
         app_version: env!("CARGO_PKG_VERSION"),
         mode: "local",
-        execution_enabled: false,
-        safety_policy: "proposal-only",
+        execution_enabled: true,
+        safety_policy: "allowlisted-voice-actions-no-shell",
     }
 }
 
