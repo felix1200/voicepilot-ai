@@ -199,11 +199,11 @@ export default function App() {
     try {
       const result = await desktopInvoke<string>("execute_voice_command", { transcript });
       setNotice(result);
-      await speakVoiceFeedback(result);
+      if (voiceSessionRef.current) await speakVoiceFeedback(result);
     } catch (error) {
       const message = String(error);
       setNotice(message);
-      await speakVoiceFeedback(message);
+      if (voiceSessionRef.current) await speakVoiceFeedback(message);
     } finally {
       voiceExecutingRef.current = false;
       setVoiceExecuting(false);
