@@ -89,7 +89,7 @@ pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn inspect_focused_control() -> Result<FocusedControl, String> {
+pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
     Err("Semantic UI Automation is available in the Windows desktop app only.".into())
 }
 
