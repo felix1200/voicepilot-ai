@@ -10,7 +10,6 @@ pub struct WindowSummary {
 
 #[cfg(target_os = "windows")]
 pub fn list_visible_windows() -> Vec<WindowSummary> {
-    use std::ptr;
     use winapi::shared::minwindef::{BOOL, LPARAM};
     use winapi::shared::windef::HWND;
     use winapi::um::winuser::{
