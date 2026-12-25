@@ -244,11 +244,14 @@ fn pointer_click_action(spoken: &str) -> Option<(&'static str, u8)> {
 }
 
 fn spoken_safe_button_click_query(spoken: &str) -> Option<&str> {
-    let text = spoken.trim();
-    let markers = ["点击", "单击", "按下"];
-    let (index, marker) = markers.iter()
-        .find_map(|marker| text.find(marker).map(|index| (index, *marker)))?;
-    let query = text[index + marker.len()..].trim()
+    let mut text = spoken.trim();
+    if let Some(rest) = text.strip_prefix("请") {
+        text = rest.trim_start();
+    }
+    let marker = ["点击", "单击", "按下"]
+        .iter()
+        .find(|marker| text.starts_with(**marker))?;
+    let query = text[marker.len()..].trim()
         .trim_start_matches(|character: char| character == '：' || character == ':' || character == ' ' || character == '，' || character == ',');
     let query = query.strip_suffix("按钮").unwrap_or(query).trim();
     if query.is_empty() || query.chars().count() > 80 || query.contains("然后") || query.contains("再") {
