@@ -655,18 +655,30 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                         _ => Err("微信已不再是活动窗口，后续操作已停止，避免把内容输入到其他软件。".into()),
                     }
                 };
+                let ensure_wechat_text_focus = || -> Result<(), String> {
+                    ensure_wechat_foreground()?;
+                    let context = ui_automation::inspect_focused_control()?;
+                    let focused = context.focused;
+                    if focused.process_id != window_inspection::foreground_process_id().unwrap_or(0)
+                        || !focused.is_enabled || !focused.has_keyboard_focus
+                        || focused.is_password || !is_supported_text_control_type(&focused.control_type)
+                    {
+                        return Err("无法确认微信中已聚焦的普通文本输入框，后续输入已停止。".into());
+                    }
+                    Ok(())
+                };
                 wait_for_foreground_process(&["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"], "微信")?;
                 ensure_wechat_foreground()?;
                 shortcut(&mut enigo, Key::F)?;
                 ensure_wechat_foreground()?;
                 thread::sleep(Duration::from_millis(300));
-                ensure_wechat_foreground()?;
+                ensure_wechat_text_focus()?;
                 enigo.text(recipient).map_err(|e| format!("无法输入微信联系人：{e}"))?;
-                ensure_wechat_foreground()?;
+                ensure_wechat_text_focus()?;
                 enigo.key(Key::Return, Direction::Click).map_err(|e| e.to_string())?;
                 ensure_wechat_foreground()?;
                 thread::sleep(Duration::from_millis(900));
-                ensure_wechat_foreground()?;
+                ensure_wechat_text_focus()?;
                 if send_requested {
                     let process_id = window_inspection::foreground_process_id()
                         .ok_or_else(|| "无法确认微信当前活动窗口，因此没有发送消息。".to_string())?;
@@ -678,7 +690,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                         return Err(format!("无法在微信当前窗口中唯一确认联系人“{recipient}”（找到 {exact_matches} 个精确匹配项），因此没有发送消息。"));
                     }
                 }
-                ensure_wechat_foreground()?;
+                ensure_wechat_text_focus()?;
                 enigo.text(message).map_err(|e| format!("无法输入微信消息：{e}"))?;
                 ensure_wechat_foreground()?;
                 if send_requested {
