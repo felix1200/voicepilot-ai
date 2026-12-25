@@ -117,9 +117,11 @@ fn control_type_matches(expected: &str, actual: &str) -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn click_named_control_on_com_thread(process_id: u32, query: String, expected_type: String) -> Result<(), String> {
+fn click_named_control_on_com_thread(process_id: u32, query: String, expected_type: String) -> Result<String, String> {
+    use std::{thread, time::Duration};
     use uiautomation::{
         patterns::{UIExpandCollapsePattern, UIInvokePattern, UITogglePattern},
+        types::{ExpandCollapseState, ToggleState},
         UIAutomation,
     };
     let automation = UIAutomation::new()
@@ -147,27 +149,66 @@ fn click_named_control_on_com_thread(process_id: u32, query: String, expected_ty
     {
         return Err("控件所属应用、可见状态或可用状态已变化，本次操作已取消。".into());
     }
-    // Use the control's semantic UI Automation pattern instead of a blind
-    // coordinate click. Edit controls receive focus; toggles, expanders and
-    // invokable controls use their respective provider patterns.
-    let action_result = match expected_type.as_str() {
-        "edit" => target.set_focus(),
-        "checkbox" => target.get_pattern::<UITogglePattern>()
-            .and_then(|pattern| pattern.toggle()),
-        "combobox" => target.get_pattern::<UIExpandCollapsePattern>()
-            .and_then(|pattern| pattern.expand()),
-        "button" | "menuitem" | "hyperlink" => target.get_pattern::<UIInvokePattern>()
-            .and_then(|pattern| pattern.invoke()),
-        _ => return Err("暂不支持这种控件操作。".into()),
-    };
-    action_result.map_err(|_| format!(
-        "Windows 控件不支持所需的 {expected_type} 操作，或操作未能执行。没有改用坐标点击。"
-    ))?;
-    Ok(())
+
+    // Execute through the provider's semantic pattern, then verify observable state
+    // where UI Automation exposes a reliable state property.
+    match expected_type.as_str() {
+        "edit" => {
+            target.set_focus().map_err(|_| "输入框未能获得焦点。".to_string())?;
+            thread::sleep(Duration::from_millis(80));
+            if target.has_keyboard_focus().unwrap_or(false) {
+                Ok(format!("已聚焦“{query}”输入框，并确认键盘焦点已转移。"))
+            } else {
+                Err("已请求聚焦输入框，但未检测到键盘焦点变化。".into())
+            }
+        }
+        "checkbox" => {
+            let pattern = target.get_pattern::<UITogglePattern>()
+                .map_err(|_| "此复选框不支持 UI Automation Toggle 操作。".to_string())?;
+            let before = pattern.get_toggle_state()
+                .map_err(|_| "无法读取复选框原始状态，已取消操作。".to_string())?;
+            pattern.toggle().map_err(|_| "复选框切换操作未能执行。".to_string())?;
+            for _ in 0..6 {
+                thread::sleep(Duration::from_millis(50));
+                if let Ok(after) = pattern.get_toggle_state() {
+                    if after != before {
+                        return Ok(format!("已切换“{query}”复选框，并确认状态从 {before:?} 变为 {after:?}。"));
+                    }
+                }
+            }
+            Err("复选框切换已调用，但未观察到状态变化；请检查该控件是否由应用接管。".into())
+        }
+        "combobox" => {
+            let pattern = target.get_pattern::<UIExpandCollapsePattern>()
+                .map_err(|_| "此下拉框不支持 UI Automation ExpandCollapse 操作。".to_string())?;
+            let before = pattern.get_state()
+                .map_err(|_| "无法读取下拉框原始状态，已取消操作。".to_string())?;
+            if before == ExpandCollapseState::Expanded {
+                return Ok(format!("“{query}”下拉框已经展开，无需重复操作。"));
+            }
+            pattern.expand().map_err(|_| "下拉框展开操作未能执行。".to_string())?;
+            for _ in 0..6 {
+                thread::sleep(Duration::from_millis(50));
+                if let Ok(after) = pattern.get_state() {
+                    if after == ExpandCollapseState::Expanded {
+                        return Ok(format!("已展开“{query}”下拉框，并确认当前状态为 Expanded。"));
+                    }
+                }
+            }
+            Err("下拉框展开已调用，但未确认其进入展开状态。".into())
+        }
+        "button" | "menuitem" | "hyperlink" => {
+            target.get_pattern::<UIInvokePattern>()
+                .and_then(|pattern| pattern.invoke())
+                .map_err(|_| format!("“{query}”不支持所需的 {expected_type} 调用，或操作未能执行。没有改用坐标点击。"))?;
+            Ok(format!("已向“{query}”发送 {expected_type} 调用。Windows 未提供通用的业务结果验证，因此不能据此断言页面提交、保存或发送已经成功。"))
+        }
+        _ => Err("暂不支持这种控件操作。".into()),
+    }
 }
 
 #[cfg(target_os = "windows")]
-pub fn click_named_control(process_id: u32, query: String, expected_type: String) -> Result<(), String> {
+pub fn click_named_control(process_id: u32, query: String, expected_type: String) -> Result<String, String> {
     if process_id == 0 { return Err("无法确认当前活动应用的进程。".into()); }
     let query = normalize_control_query(&query)?;
     if !matches!(expected_type.as_str(), "button" | "edit" | "combobox" | "checkbox" | "menuitem" | "hyperlink") {
@@ -178,17 +219,17 @@ pub fn click_named_control(process_id: u32, query: String, expected_type: String
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn click_named_control(_process_id: u32, _query: String, _expected_type: String) -> Result<(), String> {
+pub fn click_named_control(_process_id: u32, _query: String, _expected_type: String) -> Result<String, String> {
     Err("控件操作仅支持 Windows 桌面版。".into())
 }
 
 #[cfg(target_os = "windows")]
-pub fn click_named_button(process_id: u32, query: String) -> Result<(), String> {
+pub fn click_named_button(process_id: u32, query: String) -> Result<String, String> {
     click_named_control(process_id, query, "button".into())
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn click_named_button(process_id: u32, query: String) -> Result<(), String> {
+pub fn click_named_button(process_id: u32, query: String) -> Result<String, String> {
     click_named_control(process_id, query, "button".into())
 }
 
