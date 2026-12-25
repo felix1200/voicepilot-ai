@@ -1,17 +1,28 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::{fs, net::IpAddr, path::PathBuf, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{fs, net::IpAddr, path::PathBuf, sync::atomic::{AtomicBool, Ordering}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use url::Url;
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
+mod agent_executor;
 mod local_ai;
 mod local_runtime;
 mod window_inspection;
 mod ui_automation;
 mod speech_recognition;
 mod tencent_asr;
+
+static AGENT_TASK_RUNNING: AtomicBool = AtomicBool::new(false);
+static AGENT_CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+struct AgentTaskGuard;
+impl Drop for AgentTaskGuard {
+    fn drop(&mut self) {
+        AGENT_TASK_RUNNING.store(false, Ordering::SeqCst);
+    }
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -858,6 +869,75 @@ async fn stop_local_ai_server() -> Result<bool, String> {
 }
 
 #[tauri::command]
+async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_executor::AgentExecutionResult, String> {
+    let task = task.trim().to_string();
+    if task.is_empty() || task.chars().count() > 2000 {
+        return Err("请说出 1 到 2000 个字符的具体任务。".into());
+    }
+    AGENT_TASK_RUNNING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .map_err(|_| "当前已有一个桌面任务正在执行。".to_string())?;
+    AGENT_CANCEL_REQUESTED.store(false, Ordering::SeqCst);
+    let _guard = AgentTaskGuard;
+
+    let root = app.path().app_data_dir()
+        .map_err(|e| format!("Cannot resolve app data directory: {e}"))?
+        .join("ai-runtime");
+    tauri::async_runtime::spawn_blocking(move || local_runtime::start_server(&root))
+        .await
+        .map_err(|e| format!("Local AI startup task failed: {e}"))??;
+
+    let target_process_id = window_inspection::foreground_process_id()
+        .ok_or_else(|| "无法确认当前活动窗口。请先切换到要操作的软件，再说出任务。".to_string())?;
+    let target_process_name = window_inspection::foreground_process_name()
+        .ok_or_else(|| "无法确认当前活动应用的进程名称。".to_string())?;
+
+    let context = tauri::async_runtime::spawn_blocking(ui_automation::inspect_focused_control)
+        .await
+        .map_err(|e| format!("Desktop observation task failed: {e}"))??;
+    if context.focused.process_id != target_process_id {
+        return Err("活动窗口在读取界面信息时发生变化，本次任务没有执行。".into());
+    }
+    let context_json = serde_json::to_string(&serde_json::json!({
+        "foregroundProcessId": target_process_id,
+        "foregroundProcessName": target_process_name,
+        "focused": context.focused,
+        "visibleControls": context.visible_controls
+    })).map_err(|_| "无法整理当前桌面观察信息。".to_string())?;
+
+    let plan = local_ai::LlamaCppProvider::new()
+        .generate_action_plan(task, context_json)
+        .await?;
+    if plan.target_process != target_process_name.to_ascii_lowercase() {
+        return Err("本地模型返回的目标应用与当前活动应用不一致，已拒绝执行。".into());
+    }
+    if window_inspection::foreground_process_id() != Some(target_process_id)
+        || window_inspection::foreground_process_name().as_deref() != Some(target_process_name.as_str())
+    {
+        return Err("生成任务计划期间活动窗口发生变化，已拒绝执行。".into());
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        agent_executor::execute_plan(
+            plan,
+            target_process_id,
+            target_process_name,
+            &AGENT_CANCEL_REQUESTED,
+        )
+    })
+    .await
+    .map_err(|e| format!("Desktop agent worker failed: {e}"))?
+}
+
+#[tauri::command]
+fn cancel_agent_task() -> bool {
+    let running = AGENT_TASK_RUNNING.load(Ordering::SeqCst);
+    if running {
+        AGENT_CANCEL_REQUESTED.store(true, Ordering::SeqCst);
+    }
+    running
+}
+
+#[tauri::command]
 async fn plan_task(app: AppHandle, task: String, _model: Option<String>) -> Result<TaskPlan, String> {
     let root = app.path().app_data_dir()
         .map_err(|e| format!("Cannot resolve app data directory: {e}"))?
@@ -950,6 +1030,8 @@ pub fn run() {
             stop_local_ai_server,
             evaluate_action_proposal,
             plan_task,
+            execute_agent_task,
+            cancel_agent_task,
             analyze_image,
             save_task,
             list_tasks,
