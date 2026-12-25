@@ -170,6 +170,26 @@ export default function App() {
   }, []);
 
 
+  function speakVoiceFeedback(text: string): Promise<void> {
+    if (!("speechSynthesis" in window)) return Promise.resolve();
+    window.speechSynthesis.cancel();
+    return new Promise(resolve => {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = voiceLanguage;
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(fallbackTimer);
+        resolve();
+      };
+      const fallbackTimer = window.setTimeout(finish, Math.min(15000, 1500 + text.length * 100));
+      utterance.onend = finish;
+      utterance.onerror = finish;
+      window.speechSynthesis.speak(utterance);
+    });
+  }
+
   async function runVoiceCommand(transcript: string) {
     if (getPlatformKind() !== "desktop") return;
     voiceExecutingRef.current = true;
@@ -179,14 +199,11 @@ export default function App() {
     try {
       const result = await desktopInvoke<string>("execute_voice_command", { transcript });
       setNotice(result);
-      if ("speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(new SpeechSynthesisUtterance(result));
-      }
+      await speakVoiceFeedback(result);
     } catch (error) {
       const message = String(error);
       setNotice(message);
-      if ("speechSynthesis" in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(message));
+      await speakVoiceFeedback(message);
     } finally {
       voiceExecutingRef.current = false;
       setVoiceExecuting(false);
@@ -219,6 +236,7 @@ export default function App() {
       restartTimerRef.current = null;
     }
     recognitionRef.current?.stop();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     speechAbortRef.current?.abort();
     speechAbortRef.current = null;
     setListening(false);
