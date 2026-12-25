@@ -173,8 +173,8 @@ fn get_runtime_status() -> RuntimeStatus {
 }
 
 #[tauri::command]
-fn save_tencent_asr_credentials(app_id: String, secret_id: String, secret_key: String) -> Result<String, String> {
-    tencent_asr::save_credentials(app_id, secret_id, secret_key)
+fn save_tencent_asr_credentials(secret_id: String, secret_key: String) -> Result<String, String> {
+    tencent_asr::save_credentials(secret_id, secret_key)
 }
 
 #[tauri::command]
