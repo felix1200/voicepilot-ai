@@ -577,7 +577,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             });
         }
 
-        // WeChat: launch and prepare a message draft; never send without a recipient review.
+        // WeChat: send only when the spoken instruction explicitly requests it.
         if lower.contains("微信") || lower.contains("wechat") {
             open::that_detached("weixin://").map_err(|e| format!("无法启动微信：{e}"))?;
             thread::sleep(Duration::from_millis(1800));
@@ -587,9 +587,15 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     rest.split("发消息").next().unwrap_or(rest)
                         .split("发送消息").next().unwrap_or(rest).trim()
                 })).unwrap_or("");
-            let message = ["发消息", "发送消息", "说", "输入"]
+            let raw_message = ["发消息", "发送消息", "说", "输入"]
                 .iter().find_map(|marker| spoken.find(marker).map(|i| spoken[i + marker.len()..].trim()))
                 .unwrap_or("");
+            let send_suffixes = ["然后发送", "并发送", "再发送", "立即发送", "直接发送", "发送出去"];
+            let send_requested = send_suffixes.iter().any(|suffix| raw_message.ends_with(suffix));
+            let message = send_suffixes.iter()
+                .find_map(|suffix| raw_message.strip_suffix(suffix))
+                .unwrap_or(raw_message)
+                .trim();
             if !recipient.is_empty() && !message.is_empty() {
                 wait_for_foreground_process(&["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"], "微信")?;
                 shortcut(&mut enigo, Key::F)?;
@@ -598,9 +604,16 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 enigo.key(Key::Return, Direction::Click).map_err(|e| e.to_string())?;
                 thread::sleep(Duration::from_millis(900));
                 enigo.text(message).map_err(|e| format!("无法输入微信消息：{e}"))?;
-                return Ok(format!("已为“{recipient}”准备好微信消息草稿。请核对聊天对象后再发送；VoicePilot 不会自动发送。"));
+                if send_requested {
+                    let process_id = window_inspection::foreground_process_id()
+                        .ok_or_else(|| "消息已输入，但无法确认微信仍处于前台，因此没有点击发送。".to_string())?;
+                    return ui_automation::click_named_control(process_id, "发送".into(), "button".into())
+                        .map(|_| format!("已向微信中唯一匹配的“发送”按钮发出调用，消息内容为“{message}”。UI Automation 无法通用验证对方是否收到消息。"))
+                        .map_err(|error| format!("消息已输入到“{recipient}”聊天框，但发送按钮调用失败：{error}"));
+                }
+                return Ok(format!("已为“{recipient}”填写微信消息草稿。需要发送时，请明确说“然后发送”。"));
             }
-            return Ok("已打开微信。你可以继续说“微信给联系人姓名发消息消息内容”，我会填写草稿但不会自动发送。".into());
+            return Ok("已打开微信。你可以说“微信给联系人姓名发消息消息内容”，如需直接发送，在末尾加“然后发送”。".into());
         }
 
         // Excel: launch workbook app and fill the active row with spoken values.
