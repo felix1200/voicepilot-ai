@@ -48,7 +48,7 @@ fn has_positive_intent(task: &str, terms: &[&str]) -> bool {
     // a long modifier between a negation and the action must not turn a refusal
     // into authorization. A later independent clause can still authorize its
     // own action (for example, "不要删除，但保存文档").
-    const CLAUSE_BREAKS: &[char] = &['，', ',', '。', '.', '；', ';', '！', '!', '？', '?', '\\n'];
+    const CLAUSE_BREAKS: &[char] = &['，', ',', '。', '.', '；', ';', '！', '!', '？', '?', '\n'];
     const CONTRAST_BREAKS: &[&str] = &["但是", "但", "不过", "而是", "but", "however"];
     const NEGATIONS: &[&str] = &["不要", "别", "不需要", "不必", "勿", "do not", "don't", "never", "not "];
 
