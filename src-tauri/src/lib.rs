@@ -10,6 +10,7 @@ mod local_ai;
 mod local_runtime;
 mod window_inspection;
 mod ui_automation;
+mod speech_recognition;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -864,6 +865,11 @@ async fn analyze_image(image_base64: String, mime_type: String, prompt: Option<S
 }
 
 #[tauri::command]
+fn validate_speech_audio(audio_base64: String) -> Result<speech_recognition::SpeechAudioInfo, String> {
+    speech_recognition::validate_base64_wav(&audio_base64)
+}
+
+#[tauri::command]
 fn save_task(app: AppHandle, task: String) -> Result<TaskEntry, String> {
     let task = task.trim();
     if task.is_empty() || task.chars().count() > 4000 {
@@ -931,7 +937,8 @@ pub fn run() {
             analyze_image,
             save_task,
             list_tasks,
-            clear_tasks
+            clear_tasks,
+            validate_speech_audio
         ])
         .build(tauri::generate_context!())
         .expect("error while building VoicePilot AI")
