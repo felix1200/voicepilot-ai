@@ -48,14 +48,14 @@ fn explicitly_authorized_sensitive_control(control_name: &str, user_task: &str) 
     let task = user_task.to_ascii_lowercase();
     let checks: [(&[&str], &[&str]); 5] = [
         (&["发送", "send"], &["发送", "send", "发给", "发消息"]),
-        (&["删除", "delete", "remove", "trash"], &["删除", "移除", "delete", "remove"]),
+        (&["删除", "移除", "delete", "remove", "trash"], &["删除", "移除", "delete", "remove"]),
         (&["提交", "submit"], &["提交", "submit"]),
         (&["保存", "save"], &["保存", "save"]),
         (&["支付", "付款", "pay", "purchase", "buy"], &["支付", "付款", "购买", "pay", "purchase", "buy"]),
     ];
     checks.iter().all(|(control_terms, task_terms)| {
-        !control_terms.iter().any(|term| name.contains(term))
-            || task_terms.iter().any(|term| task.contains(term))
+        !control_terms.iter().any(|term| name.contains(*term))
+            || task_terms.iter().any(|term| task.contains(*term))
     })
 }
 
