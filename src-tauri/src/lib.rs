@@ -228,6 +228,21 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
         use enigo::{Direction, Enigo, Key, Keyboard, Settings};
         use std::{thread, time::Duration};
 
+        // Switch to a uniquely identified open window by title or process name.
+        let switch_marker = ["切换到", "切到", "激活窗口"]
+            .iter()
+            .find_map(|marker| spoken.find(marker).map(|index| (index, *marker)));
+        if let Some((index, marker)) = switch_marker {
+            let target = spoken[index + marker.len()..]
+                .trim()
+                .trim_end_matches("窗口")
+                .trim();
+            if target.is_empty() {
+                return Err("请说出要切换到的软件或窗口名称，例如：切换到微信。".into());
+            }
+            return window_inspection::manage_window("activate", Some(target));
+        }
+
         // Common window controls are available for any foreground app.
         let window_action = if lower.contains("最大化") {
             Some(("maximize", "最大化"))
