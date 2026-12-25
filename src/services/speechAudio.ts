@@ -100,7 +100,9 @@ export async function recordSpeechWav(options: {
   let onAbort: (() => void) | undefined;
   try {
     audioContext = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
+    if (signal?.aborted) throw new Error("录音已取消。");
     if (audioContext.state === "suspended") await audioContext.resume();
+    if (signal?.aborted) throw new Error("录音已取消。");
     const source = audioContext.createMediaStreamSource(stream);
     const analyser = audioContext.createAnalyser();
     analyser.fftSize = 1024;
@@ -118,8 +120,6 @@ export async function recordSpeechWav(options: {
     });
 
     recorder.start(250);
-    let stopTimer = 0;
-    let onAbort: (() => void) | undefined;
     const stopReason = await new Promise<"max" | "silence" | "no-speech" | "abort">(resolve => {
       stopTimer = window.setTimeout(() => resolve("max"), maxDurationMs);
       onAbort = () => resolve("abort");
