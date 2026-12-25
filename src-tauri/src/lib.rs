@@ -326,10 +326,13 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
         }
 
         if let Some(query) = spoken_safe_button_click_query(spoken) {
+            if !ui_automation::is_low_risk_button_label(query) {
+                return Err(format!("“{query}”可能会发送、提交、删除、支付或改变数据。请明确说“确认点击{query}按钮”后再执行。"));
+            }
             let process_id = window_inspection::foreground_process_id()
                 .ok_or_else(|| "无法确认当前活动窗口，请先切换到目标应用。".to_string())?;
             ui_automation::click_confirmed_safe_button(process_id, query.to_string())?;
-            return Ok(format!("已点击当前应用中唯一匹配的低风险“{query}”按钮。系统已接受点击请求，但尚未验证后续页面状态。"));
+            return Ok(format!("已点击当前应用中唯一匹配的“{query}”按钮。系统已接受点击请求，但尚未验证后续页面状态。"));
         }
 
         if lower.contains("确认点击") {
