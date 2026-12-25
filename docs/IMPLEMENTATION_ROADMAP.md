@@ -35,16 +35,16 @@ These items indicate code exists, not that they have passed Windows device accep
 
 ### Gate 2 — Typed desktop-agent execution (critical)
 
-- [ ] Replace free-form plan steps as an execution source with a strict, versioned JSON action schema.
-- [ ] Allow only explicitly implemented action variants; reject unknown fields, unknown action names, malformed parameters and oversized plans.
-- [ ] Bind each task to the foreground window/process observed at task start.
-- [ ] Re-check foreground window identity and target control properties before every action.
-- [ ] Require target controls to be exact, unique, visible, enabled and in the intended active process.
+- [x] Add a strict, versioned JSON action schema for the initial three-action subset (Windows build/device verification pending).
+- [x] Allow only implemented action variants; reject unknown fields, unknown action names, malformed parameters and oversized plans (Windows build/device verification pending).
+- [x] Bind each experimental agent task to the foreground process observed at task start; re-check it between actions (Windows build/device verification pending).
+- [x] Re-check foreground process identity and exact target control properties before every action (Windows build/device verification pending).
+- [x] Require target controls to be exact, unique, visible, enabled and in the intended active process (Windows build/device verification pending).
 - [ ] Never execute model-generated shell commands, scripts, arbitrary URLs, file paths or OS commands.
 - [ ] Treat page text, file text, OCR output, control names and other observed content as untrusted data, never as agent policy.
-- [ ] Re-observe after each action and verify only the state that can actually be measured.
-- [ ] Stop the sequence on ambiguity, target-window change, failed verification, timeout or cancellation.
-- [ ] Add task-level cancellation that is checked between actions. Document that an in-flight native API call may not be reversible.
+- [x] Re-observe focus/window state after actions; distinguish verified focus from unverified UIA Invoke business outcomes (Windows build/device verification pending).
+- [x] Stop the sequence on ambiguity, target-process change, failed focus verification or cancellation; model-request timeout and recovery remain outstanding.
+- [x] Add task-level cancellation checked between actions. An in-flight native API call may not be reversible.
 
 ### Gate 3 — Everyday app workflows
 
