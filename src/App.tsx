@@ -267,7 +267,7 @@ export default function App() {
           setVoiceSessionActive(true);
           setListening(true);
           setNotice("腾讯云中文语音控制已启动。只在本次会话中采集语音，检测到停顿后发送当前语句识别；点击停止即可结束。");
-          while (voiceSessionRef.current) {
+          while (voiceSessionRef.current && sessionId === voiceSessionIdRef.current) {
             const controller = new AbortController();
             speechAbortRef.current = controller;
             try {
@@ -277,13 +277,13 @@ export default function App() {
                 noSpeechTimeoutMs: 6000,
                 signal: controller.signal
               });
-              if (!voiceSessionRef.current) break;
+              if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) break;
               setNotice("已采集到语音，正在通过腾讯云识别…");
               const transcript = await desktopInvoke<string>("recognize_speech_wav", { audioBase64: clip.audioBase64 });
-              if (!voiceSessionRef.current) break;
+              if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) break;
               await runVoiceCommand(transcript, sessionId);
             } catch (error) {
-              if (!voiceSessionRef.current || controller.signal.aborted) break;
+              if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current || controller.signal.aborted) break;
               const message = String(error);
               if (message.includes("暂时没有听到语音")) continue;
               if (message.includes("NotAllowedError") || message.includes("麦克风权限") || message.includes("不支持麦克风")) {
@@ -292,15 +292,17 @@ export default function App() {
                 break;
               }
               setNotice("云端语音识别暂时不可用，已停止本次云端会话以避免重复请求：" + message);
-              voiceSessionRef.current = false;
-              setVoiceSessionActive(false);
+              stopVoiceSession();
+              setNotice("云端语音识别暂时不可用，已停止本次云端会话以避免重复请求：" + message);
               break;
             } finally {
               if (speechAbortRef.current === controller) speechAbortRef.current = null;
             }
           }
-          setListening(false);
-          setVoiceSessionActive(false);
+          if (sessionId === voiceSessionIdRef.current) {
+            setListening(false);
+            setVoiceSessionActive(false);
+          }
           return;
         }
       } catch (error) {
@@ -326,25 +328,23 @@ export default function App() {
         const messages: Record<string, string> = { "not-allowed": "麦克风权限被拒绝。请在 Windows 设置中允许麦克风访问。", "no-speech": "暂时没有听到语音，仍会继续聆听。", "audio-capture": "没有检测到麦克风，请连接麦克风后重试。", "network": "语音识别服务暂不可用，请检查网络。" };
         setNotice(messages[event.error] ?? ("语音识别出现问题：" + event.error));
         if (["not-allowed", "audio-capture", "service-not-allowed"].includes(event.error)) {
-          voiceSessionRef.current = false;
-          setVoiceSessionActive(false);
-          setListening(false);
+          stopVoiceSession();
+          setNotice(messages[event.error] ?? ("语音识别出现问题：" + event.error));
         }
       };
       recognition.onend = () => {
-        if (!voiceSessionRef.current) { setListening(false); return; }
+        if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) { if (sessionId === voiceSessionIdRef.current) setListening(false); return; }
         if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
         restartTimerRef.current = window.setTimeout(() => {
           restartTimerRef.current = null;
-          if (!voiceSessionRef.current) return;
+          if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) return;
           try {
             recognition.start();
             setListening(true);
           } catch {
             setNotice("语音服务暂时无法重新启动。请点击停止后再开始。");
-            voiceSessionRef.current = false;
-            setVoiceSessionActive(false);
-            setListening(false);
+            stopVoiceSession();
+            setNotice("语音服务暂时无法重新启动。请点击停止后再开始。");
           }
         }, voiceExecutingRef.current ? 900 : 350);
       };
@@ -352,13 +352,13 @@ export default function App() {
       setNotice("语音助手已开启。你可以连续说出多项任务；点击“停止语音助手”结束。");
       setListening(true); recognition.start();
     } catch (error) {
-      voiceSessionRef.current = false;
-      setVoiceSessionActive(false);
-      setListening(false);
+      stopVoiceSession();
       setNotice("无法启动语音识别：" + String(error));
     }
   }
   useEffect(() => () => {
+    voiceSessionIdRef.current += 1;
+    voiceCommandQueueRef.current = [];
     voiceSessionRef.current = false;
     if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
     recognitionRef.current?.stop();
