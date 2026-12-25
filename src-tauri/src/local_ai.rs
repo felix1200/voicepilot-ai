@@ -5,7 +5,7 @@
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::json;
-use std::time::Duration;
+use std::{sync::atomic::{AtomicBool, Ordering}, time::Duration};
 
 use super::{
     agent_executor::{validate_agent_plan, AgentActionPlan},
@@ -14,6 +14,13 @@ use super::{
 };
 
 const OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434";
+
+async fn wait_for_cancellation(cancelled: &AtomicBool) {
+    loop {
+        if cancelled.load(Ordering::SeqCst) { return; }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
 
 #[derive(Deserialize)]
 struct LlamaChatResponse {
@@ -100,6 +107,7 @@ impl LlamaCppProvider {
         &self,
         task: String,
         desktop_context: String,
+        cancelled: &AtomicBool,
     ) -> Result<AgentActionPlan, String> {
         let task = task.trim();
         if task.is_empty() || task.chars().count() > 2000 {
@@ -110,30 +118,52 @@ impl LlamaCppProvider {
             desktop_context,
             task
         );
-        self.wait_until_ready().await?;
-        let response = self.client
-            .post("http://127.0.0.1:11435/v1/chat/completions")
-            .timeout(Duration::from_secs(180))
-            .json(&json!({
-                "model": "voicepilot-local",
-                "messages": [
-                    {"role":"system","content":"Return only a JSON object matching the exact action schema. Do not add markdown."},
-                    {"role":"user","content":prompt}
-                ],
-                "temperature":0.1,
-                "response_format":{"type":"json_object"},
-                "stream":false
-            }))
-            .send().await
-            .map_err(|_| "Could not reach the managed local llama.cpp runtime.".to_string())?;
-        if !response.status().is_success() {
-            return Err(format!("llama.cpp returned HTTP {} while generating the action plan.", response.status()));
+        if cancelled.load(Ordering::SeqCst) {
+            return Err("任务已停止；本地模型尚未开始生成操作计划。".into());
         }
-        let generated: LlamaChatResponse = response.json().await
-            .map_err(|_| "llama.cpp returned an unreadable action-plan response.".to_string())?;
-        let content = generated.choices.first()
-            .ok_or_else(|| "The local model returned no action-plan choices.".to_string())?
-            .message.content.trim();
+        tokio::select! {
+            _ = wait_for_cancellation(cancelled) => {
+                return Err("任务已停止；已取消等待本地模型启动。".into());
+            }
+            ready = self.wait_until_ready() => ready?,
+        }
+
+        let request = async {
+            let response = self.client
+                .post("http://127.0.0.1:11435/v1/chat/completions")
+                .timeout(Duration::from_secs(180))
+                .json(&json!({
+                    "model": "voicepilot-local",
+                    "messages": [
+                        {"role":"system","content":"Return only a JSON object matching the exact action schema. Do not add markdown."},
+                        {"role":"user","content":prompt}
+                    ],
+                    "temperature":0.1,
+                    "response_format":{"type":"json_object"},
+                    "stream":false
+                }))
+                .send().await
+                .map_err(|_| "Could not reach the managed local llama.cpp runtime.".to_string())?;
+            if !response.status().is_success() {
+                return Err(format!("llama.cpp returned HTTP {} while generating the action plan.", response.status()));
+            }
+            let generated: LlamaChatResponse = response.json().await
+                .map_err(|_| "llama.cpp returned an unreadable action-plan response.".to_string())?;
+            generated.choices.first()
+                .map(|choice| choice.message.content.clone())
+                .ok_or_else(|| "The local model returned no action-plan choices.".to_string())
+        };
+
+        let content = tokio::select! {
+            _ = wait_for_cancellation(cancelled) => {
+                return Err("任务已停止；已取消本地模型请求，操作计划不会执行。".into());
+            }
+            result = request => result?,
+        };
+        if cancelled.load(Ordering::SeqCst) {
+            return Err("任务已停止；操作计划不会执行。".into());
+        }
+        let content = content.trim();
         let plan: AgentActionPlan = serde_json::from_str(content)
             .map_err(|_| "The local model did not return valid typed action JSON. No desktop action was performed.".to_string())?;
         validate_agent_plan(plan)

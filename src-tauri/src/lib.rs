@@ -902,6 +902,9 @@ async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_execut
     tauri::async_runtime::spawn_blocking(move || local_runtime::start_server(&root))
         .await
         .map_err(|e| format!("Local AI startup task failed: {e}"))??;
+    if AGENT_CANCEL_REQUESTED.load(Ordering::SeqCst) {
+        return Err("任务已停止；不会继续读取桌面或生成操作计划。".into());
+    }
 
     let target_process_id = window_inspection::foreground_process_id()
         .ok_or_else(|| "无法确认当前活动窗口。请先切换到要操作的软件，再说出任务。".to_string())?;
@@ -911,6 +914,9 @@ async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_execut
     let context = tauri::async_runtime::spawn_blocking(ui_automation::inspect_focused_control)
         .await
         .map_err(|e| format!("Desktop observation task failed: {e}"))??;
+    if AGENT_CANCEL_REQUESTED.load(Ordering::SeqCst) {
+        return Err("任务已停止；不会生成或执行操作计划。".into());
+    }
     if context.focused.process_id != target_process_id {
         return Err("活动窗口在读取界面信息时发生变化，本次任务没有执行。".into());
     }
@@ -923,8 +929,11 @@ async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_execut
 
     let user_task = task.clone();
     let plan = local_ai::LlamaCppProvider::new()
-        .generate_action_plan(task, context_json)
+        .generate_action_plan(task, context_json, &AGENT_CANCEL_REQUESTED)
         .await?;
+    if AGENT_CANCEL_REQUESTED.load(Ordering::SeqCst) {
+        return Err("任务已停止；操作计划不会执行。".into());
+    }
     if plan.target_process != target_process_name.to_ascii_lowercase() {
         return Err("本地模型返回的目标应用与当前活动应用不一致，已拒绝执行。".into());
     }
