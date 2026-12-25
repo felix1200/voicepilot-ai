@@ -1362,8 +1362,8 @@ mod cross_app_guard_tests {
     }
 
     #[test]
-    fn allows_single_app_requests_and_general_discussion() {
+    fn allows_single_app_requests_but_conservatively_blocks_multi_app_mentions() {
         assert!(!contains_multiple_app_groups("打开 Excel 并填写今天的日期"));
-        assert!(!contains_multiple_app_groups("帮我解释一下浏览器和 Excel 有什么区别"));
+        assert!(contains_multiple_app_groups("帮我解释一下浏览器和 Excel 有什么区别"));
     }
 }
