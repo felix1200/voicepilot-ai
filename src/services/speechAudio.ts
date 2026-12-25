@@ -100,6 +100,7 @@ export async function recordSpeechWav(options: {
   let onAbort: (() => void) | undefined;
   try {
     audioContext = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
+    if (audioContext.state === "suspended") await audioContext.resume();
     const source = audioContext.createMediaStreamSource(stream);
     const analyser = audioContext.createAnalyser();
     analyser.fftSize = 1024;
