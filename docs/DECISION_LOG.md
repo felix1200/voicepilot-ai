@@ -50,39 +50,43 @@ CI success confirms frontend build, Rust tests, Windows installer packaging and 
 
 ## 2026-12-25 — Speech recognition quality and free-only cloud fallback
 
-**Decision:** Speech recognition quality takes priority over insisting on offline-only recognition. Keep a local/browser recognizer where it performs well, and add a provider-neutral adapter for mainland-China cloud ASR when recognition quality or runtime compatibility requires it.
+**Decision:** Prioritize recognition accuracy and use Tencent Cloud ASR as the initial Chinese recognition provider. Do not spend implementation time benchmarking multiple vendors. Keep the provider adapter replaceable. Cloud ASR is used only for speech-to-text; task understanding, policy checks, desktop actions and post-action verification remain inside VoicePilot.
 
-**Provider selection:** Use Tencent Cloud real-time ASR as the initial provider. This is a pragmatic choice based on its established use in high-volume consumer voice products, support for real-time streaming voice input, and a clearly advertised zero-cost new-user trial (5 hours of real-time recognition and 5,000 one-shot calls, subject to current eligibility and expiry rules). Do not spend implementation time benchmarking multiple vendors. Keep the adapter replaceable, but proceed with Tencent unless a concrete integration blocker appears.
+**API choice:** Use Tencent Cloud's one-shot `SentenceRecognition` API for short utterance clips. The user starts the voice session explicitly; VoicePilot captures a bounded utterance, detects a pause, sends that clip for recognition, executes the recognized command, and then continues the session. No background microphone capture or continuous audio upload is allowed.
 
 **Free-only hard gate:**
-- Cloud ASR must use free trial/free monthly resources only.
 - Do not enable postpaid billing, auto top-up, paid packages or automatic paid fallback.
-- When a provider's free quota is exhausted or its account could incur charges, stop cloud requests and clearly fall back to an available local recognizer or ask the user to retry later.
-- Quota status must be checked before calls where the provider exposes it; otherwise configure a conservative local usage cap and fail closed.
-- Do not describe a one-time trial as a recurring monthly quota.
+- A local rolling 30-day cap of 4 hours and 4,000 requests is a conservative application guard, not an authoritative Tencent account quota.
+- The user must verify that postpaid billing is disabled in Tencent Cloud Console and must not purchase a resource package that can trigger paid usage.
+- If the local guard is reached, stop cloud requests. The app must not silently switch to a paid provider.
+- Tencent account-level remaining quota is not currently queried by the app; therefore no implementation can guarantee free use if the account has other consumption or paid resources enabled.
 
 **Privacy and security:**
-- Never continuously upload microphone audio in the background.
-- Only capture while the user has explicitly started a voice session; stop capture immediately when the user stops the session.
-- Clearly indicate when audio is sent to a cloud ASR provider and disclose the provider in settings.
-- API secrets must stay out of the frontend bundle, logs and repository; store credentials using the Windows OS credential store.
-- Cloud ASR returns text only. Task understanding, policy checks, desktop actions and post-action verification remain inside VoicePilot.
+- Capture only after the user explicitly starts the voice session.
+- Stop microphone tracks immediately when the user stops; an already submitted HTTPS request cannot be recalled.
+- Disclose that Tencent Cloud receives each completed utterance for speech recognition.
+- Store SecretId/SecretKey only in Windows Credential Manager; never place secrets in frontend code, logs or the repository.
+- The ASR provider returns text only. VoicePilot remains responsible for understanding and executing commands.
 
-**Current implementation status:** Existing voice input uses browser/WebView SpeechRecognition with automatic restart. Cloud ASR is not yet integrated. Tencent's public product page advertises a zero-cost new-user trial with 5 hours of real-time recognition and 5,000 one-shot calls, valid within the purchase month; this is a limited trial, not a permanent recurring free allowance. Confirm the account's actual entitlement and expiry before enabling requests. The integration must fail closed if the remaining free quota cannot be established.
-
+**Current implementation status:** Tencent one-shot recognition is wired into the Windows desktop continuous voice-session path when credentials are configured. Without credentials, the existing WebView SpeechRecognition path remains available. The native adapter, Windows credential integration and audio capture still require Windows compilation and real-device/API verification.
 
 ## 2026-12-25 — Speech audio transport contract
 
 **Decision:** Normalize user-requested microphone clips to PCM16, 16 kHz, mono WAV before provider adapters. Keep capture bounded to 30 seconds per clip and 1 MB per encoded WAV. Native validation rejects malformed, oversized, wrong-rate, stereo, non-PCM or out-of-range audio before any provider request.
 
-**Implementation:** `src/services/speechAudio.ts` captures only after an explicit call, converts browser-recorded audio to the normalized WAV format, and always stops microphone tracks. `src-tauri/src/speech_recognition.rs` validates the encoded WAV without uploading or persisting it. This is a transport foundation only; Tencent Cloud is selected, but no cloud provider has been integrated or called yet.
+**Implementation:** `src/services/speechAudio.ts` captures only after an explicit call, converts browser-recorded audio to the normalized WAV format, and always stops microphone tracks. `src-tauri/src/speech_recognition.rs` validates the encoded WAV before the Tencent adapter sends it. The browser capture layer does not persist the audio.
 
 
 ## 2026-12-25 — Tencent ASR implementation correction
 
-The initial provider choice is Tencent Cloud ASR; vendor-to-vendor benchmarking is skipped. Tencent's current billing documentation lists 5 hours/month for standard real-time ASR and 5,000 calls/month for one-shot recognition. The first adapter uses the one-shot `SentenceRecognition` API because it accepts short WAV clips directly and is simpler to secure than exposing a signed WebSocket URL. The app stores SecretId/SecretKey in Windows Credential Manager and applies a conservative rolling 30-day local cap of 4 hours. This local cap is not an authoritative account quota; the owner must disable postpaid billing in Tencent Cloud Console. The adapter and settings UI are code-complete but have not yet been compiled or tested with real credentials. The current continuous voice session still uses WebView SpeechRecognition; Tencent ASR is presently available as a separate 5-second test path, not yet the active session recognizer.
+The initial provider choice is Tencent Cloud ASR; vendor-to-vendor benchmarking is skipped. Tencent's current billing documentation lists 5 hours/month for standard real-time ASR and 5,000 calls/month for one-shot recognition. The first adapter uses the one-shot `SentenceRecognition` API because it accepts short WAV clips directly and is simpler to secure than exposing a signed WebSocket URL. The app stores SecretId/SecretKey in Windows Credential Manager and applies a conservative rolling 30-day local cap of 4 hours. This local cap is not an authoritative account quota; the owner must disable postpaid billing in Tencent Cloud Console. The adapter and settings UI are committed but have not yet been compiled or tested with real credentials. The TC3 request construction was checked against Tencent's published signing format; the canonical-header blank line is intentional. A missing Rust `Serialize` import was fixed in commit `13e6b786`. No Windows build or real Tencent API call has been verified.
 
 
 ## 2026-12-25 — Tencent ASR continuous session wiring
 
 The Windows desktop voice-session toggle now checks whether Tencent credentials are present. When configured, it uses microphone clips with voice-activity/silence detection, sends each completed utterance to Tencent SentenceRecognition, and passes the returned text into the existing VoicePilot command execution queue. Stopping the session aborts active microphone capture; a cloud HTTP request already submitted cannot be recalled, but no subsequent clip is captured or uploaded after stop. If Tencent credentials are absent, the existing WebView SpeechRecognition path remains the fallback. This code has not yet passed a Windows build or real-device test.
+
+
+## 2026-12-25 — Voice feedback and listening-cycle synchronization
+
+The Tencent voice loop now waits for spoken feedback to finish (or for a bounded fallback timeout) before capturing the next utterance. Stopping the voice session cancels speech synthesis as well as active microphone capture. This reduces the chance that VoicePilot hears its own spoken response as a new command. The change is committed in `3911659e6442d2fcb6e6d9fba5595768e890576a`; it still requires Windows WebView2 testing.
