@@ -5,7 +5,42 @@ use serde::Serialize;
 pub struct WindowSummary {
     pub title: String,
     pub process_id: u32,
+    pub process_name: String,
     pub is_foreground: bool,
+}
+
+fn process_name_from_path(path: &str) -> String {
+    path.rsplit(|character| character == '\\' || character == '/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or("Unknown")
+        .to_string()
+}
+
+#[cfg(target_os = "windows")]
+fn process_name(process_id: u32) -> String {
+    use std::ptr;
+    use winapi::shared::minwindef::DWORD;
+    use winapi::um::handleapi::CloseHandle;
+    use winapi::um::processthreadsapi::{OpenProcess, QueryFullProcessImageNameW};
+    use winapi::um::winnt::PROCESS_QUERY_LIMITED_INFORMATION;
+
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id);
+        if handle.is_null() {
+            return "Unknown".into();
+        }
+        let mut buffer = vec![0u16; 32768];
+        let mut length: DWORD = buffer.len() as DWORD;
+        let success = QueryFullProcessImageNameW(handle, 0, buffer.as_mut_ptr(), &mut length);
+        let _ = CloseHandle(handle);
+        if success == 0 || length == 0 {
+            return "Unknown".into();
+        }
+        let path = String::from_utf16_lossy(&buffer[..length as usize]);
+        let name = process_name_from_path(&path);
+        if name.is_empty() { "Unknown".into() } else { name }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -45,6 +80,7 @@ pub fn list_visible_windows() -> Vec<WindowSummary> {
         collector.windows.push(WindowSummary {
             title,
             process_id,
+            process_name: process_name(process_id),
             is_foreground: hwnd == collector.foreground,
         });
         1
@@ -66,4 +102,16 @@ pub fn list_visible_windows() -> Vec<WindowSummary> {
 #[cfg(not(target_os = "windows"))]
 pub fn list_visible_windows() -> Vec<WindowSummary> {
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::process_name_from_path;
+
+    #[test]
+    fn extracts_process_name_from_windows_and_unix_paths() {
+        assert_eq!(process_name_from_path(r"C:\Program Files\Browser\chrome.exe"), "chrome.exe");
+        assert_eq!(process_name_from_path("/usr/bin/firefox"), "firefox");
+        assert_eq!(process_name_from_path("notepad.exe"), "notepad.exe");
+    }
 }

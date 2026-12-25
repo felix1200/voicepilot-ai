@@ -219,9 +219,10 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 return Ok("暂时没有识别到带标题的应用窗口。".into());
             }
             let active = windows.iter().find(|window| window.is_foreground)
-                .map(|window| window.title.as_str()).unwrap_or("未识别");
+                .map(|window| format!("{}（{}）", window.title, window.process_name))
+                .unwrap_or_else(|| "未识别".into());
             let others = windows.iter().filter(|window| !window.is_foreground)
-                .take(8).map(|window| window.title.as_str()).collect::<Vec<_>>();
+                .take(8).map(|window| format!("{}（{}）", window.title, window.process_name)).collect::<Vec<_>>();
             let mut message = format!("当前活动窗口是：{active}。");
             if !others.is_empty() {
                 message.push_str(&format!("另外还打开了：{}。", others.join("；")));
