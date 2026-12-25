@@ -904,6 +904,7 @@ async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_execut
         "visibleControls": context.visible_controls
     })).map_err(|_| "无法整理当前桌面观察信息。".to_string())?;
 
+    let user_task = task.clone();
     let plan = local_ai::LlamaCppProvider::new()
         .generate_action_plan(task, context_json)
         .await?;
@@ -919,6 +920,7 @@ async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_execut
     tauri::async_runtime::spawn_blocking(move || {
         agent_executor::execute_plan(
             plan,
+            user_task,
             target_process_id,
             target_process_name,
             &AGENT_CANCEL_REQUESTED,
