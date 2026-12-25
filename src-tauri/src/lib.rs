@@ -649,12 +649,24 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 .unwrap_or("");
             let (message, send_requested) = split_explicit_send_suffix(raw_message);
             if !recipient.is_empty() && !message.is_empty() {
+                let ensure_wechat_foreground = || -> Result<(), String> {
+                    match window_inspection::foreground_process_name().as_deref() {
+                        Some("wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe") => Ok(()),
+                        _ => Err("微信已不再是活动窗口，后续操作已停止，避免把内容输入到其他软件。".into()),
+                    }
+                };
                 wait_for_foreground_process(&["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"], "微信")?;
+                ensure_wechat_foreground()?;
                 shortcut(&mut enigo, Key::F)?;
+                ensure_wechat_foreground()?;
                 thread::sleep(Duration::from_millis(300));
+                ensure_wechat_foreground()?;
                 enigo.text(recipient).map_err(|e| format!("无法输入微信联系人：{e}"))?;
+                ensure_wechat_foreground()?;
                 enigo.key(Key::Return, Direction::Click).map_err(|e| e.to_string())?;
+                ensure_wechat_foreground()?;
                 thread::sleep(Duration::from_millis(900));
+                ensure_wechat_foreground()?;
                 if send_requested {
                     let process_id = window_inspection::foreground_process_id()
                         .ok_or_else(|| "无法确认微信当前活动窗口，因此没有发送消息。".to_string())?;
@@ -666,10 +678,13 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                         return Err(format!("无法在微信当前窗口中唯一确认联系人“{recipient}”（找到 {exact_matches} 个精确匹配项），因此没有发送消息。"));
                     }
                 }
+                ensure_wechat_foreground()?;
                 enigo.text(message).map_err(|e| format!("无法输入微信消息：{e}"))?;
+                ensure_wechat_foreground()?;
                 if send_requested {
                     let process_id = window_inspection::foreground_process_id()
                         .ok_or_else(|| "消息已输入，但无法确认微信仍处于前台，因此没有点击发送。".to_string())?;
+                    ensure_wechat_foreground()?;
                     return ui_automation::click_named_control(process_id, "发送".into(), "button".into())
                         .map(|_| "已向微信中唯一匹配的“发送”按钮发出调用。UI Automation 无法通用验证对方是否收到消息。".to_string())
                         .map_err(|error| format!("消息已输入到“{recipient}”聊天框，但发送按钮调用失败：{error}"));
@@ -700,6 +715,9 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     return Err(format!("填写第 {} 个单元格前，Excel 已不再是活动窗口；后续输入已停止。", index + 1));
                 }
                 enigo.text(value).map_err(|e| format!("Excel 单元格输入失败：{e}"))?;
+                if window_inspection::foreground_process_name().as_deref() != Some("excel.exe") {
+                    return Err(format!("第 {} 个单元格输入过程中活动窗口发生变化；后续输入已停止。", index + 1));
+                }
                 if index + 1 < values.len() {
                     enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string())?;
                     if window_inspection::foreground_process_name().as_deref() != Some("excel.exe") {
