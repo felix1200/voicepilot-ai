@@ -76,6 +76,8 @@ export default function App() {
   const voiceSessionRef = useRef(false);
   const voiceExecutingRef = useRef(false);
   const restartTimerRef = useRef<number | null>(null);
+  const voiceCommandQueueRef = useRef<string[]>([]);
+  const voiceQueueRunningRef = useRef(false);
 
   async function refreshHistory() {
     try {
@@ -138,7 +140,7 @@ export default function App() {
 
 
   async function runVoiceCommand(transcript: string) {
-    if (voiceExecutingRef.current || getPlatformKind() !== "desktop") return;
+    if (getPlatformKind() !== "desktop") return;
     voiceExecutingRef.current = true;
     setVoiceExecuting(true);
     setTask(transcript);
@@ -165,6 +167,19 @@ export default function App() {
     }
   }
 
+  function enqueueVoiceCommand(transcript: string) {
+    voiceCommandQueueRef.current.push(transcript);
+    if (voiceQueueRunningRef.current) return;
+    voiceQueueRunningRef.current = true;
+    void (async () => {
+      while (voiceCommandQueueRef.current.length > 0) {
+        const next = voiceCommandQueueRef.current.shift();
+        if (next) await runVoiceCommand(next);
+      }
+      voiceQueueRunningRef.current = false;
+    })();
+  }
+
   function stopVoiceSession() {
     voiceSessionRef.current = false;
     setVoiceSessionActive(false);
@@ -189,7 +204,7 @@ export default function App() {
       recognition.lang = voiceLanguage; recognition.continuous = true; recognition.interimResults = false;
       recognition.onresult = (event) => {
         const transcript = Array.from(event.results).slice(event.resultIndex).map((result) => result[0]?.transcript ?? "").join(" ").trim();
-        if (transcript) { void runVoiceCommand(transcript); }
+        if (transcript) { enqueueVoiceCommand(transcript); }
       };
       recognition.onerror = (event) => {
         const messages: Record<string, string> = { "not-allowed": "麦克风权限被拒绝。请在 Windows 设置中允许麦克风访问。", "no-speech": "暂时没有听到语音，仍会继续聆听。", "audio-capture": "没有检测到麦克风，请连接麦克风后重试。", "network": "语音识别服务暂不可用，请检查网络。" };
