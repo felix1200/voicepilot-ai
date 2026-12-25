@@ -388,6 +388,9 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             None
         };
         if let Some((key, message)) = common_shortcut {
+            if window_inspection::foreground_process_id().is_none() {
+                return Err("无法确认当前活动窗口。为避免把快捷键发送到桌面或错误位置，本次操作已取消。".into());
+            }
             shortcut(&mut enigo, key)?;
             return Ok(message.into());
         }
@@ -406,7 +409,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
 
         // Browser: open a URL or search phrase without asking the user to type it.
         if lower.contains("浏览器") || lower.contains("网页") || lower.contains("网站")
-            || lower.contains("搜索") || lower.contains("打开网址")
+            || lower.contains("搜索") || lower.contains("打开网址") || lower == "刷新"
         {
             if lower.contains("新建标签") || lower.contains("新标签") {
                 ensure_browser_foreground()?;
@@ -442,7 +445,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 enigo.key(Key::Alt, Direction::Release).map_err(|e| e.to_string())?;
                 return Ok("已返回上一页。".into());
             }
-            if lower.contains("刷新网页") || lower.contains("刷新页面") {
+            if lower == "刷新" || lower.contains("刷新网页") || lower.contains("刷新页面") {
                 ensure_browser_foreground()?;
                 enigo.key(Key::F5, Direction::Click).map_err(|e| e.to_string())?;
                 return Ok("已刷新网页。".into());
@@ -540,11 +543,14 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             let context = ui_automation::inspect_focused_control()?;
             let focused = context.focused;
             let kind = focused.control_type.to_lowercase();
+            // Avoid generic Text controls: they can be labels rather than editable fields.
             let is_text_control = kind.contains("edit") || kind.contains("编辑")
-                || kind.contains("文本") || kind.contains("document")
-                || kind.contains("文档") || kind.contains("输入");
-            if !focused.is_enabled || !focused.has_keyboard_focus || focused.is_password || !is_text_control {
-                return Err("我没有确认到一个已获得焦点的普通文本输入框。为避免把文字输入到错误位置，本次没有输入。请先点选目标输入框，再说“输入……” 。".into());
+                || kind.contains("document") || kind.contains("文档");
+            if !focused.is_enabled || !focused.has_keyboard_focus || focused.is_password
+                || !is_text_control || focused.process_id == 0
+                || window_inspection::foreground_process_id() != Some(focused.process_id)
+            {
+                return Err("我没有确认到当前活动应用中一个已获得焦点的普通文本输入框。为避免把文字输入到错误位置，本次没有输入。请先点选目标输入框，再说“输入……” 。".into());
             }
             enigo.text(text).map_err(|e| format!("文字输入失败：{e}"))?;
             return Ok(format!("已向当前输入框输入 {} 个字符。尚未提交表单或发送内容。", text.chars().count()));
