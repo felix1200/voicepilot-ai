@@ -3,7 +3,7 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use hmac::{Hmac, Mac};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE, HOST};
 use rusqlite::{params, Connection, TransactionBehavior};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
@@ -16,7 +16,7 @@ const MAX_AUDIO_BYTES: usize = 1_000_000;
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct TencentCredentials { app_id: String, secret_id: String, secret_key: String }
+struct TencentCredentials { secret_id: String, secret_key: String }
 
 fn hex(bytes: &[u8]) -> String {
     const TABLE: &[u8; 16] = b"0123456789abcdef";
@@ -33,7 +33,7 @@ fn hmac(key: &[u8], value: &[u8]) -> Vec<u8> {
 
 #[cfg(target_os = "windows")]
 fn store_credentials(credentials: &TencentCredentials) -> Result<(), String> {
-    use std::{ffi::OsStr, os::windows::ffi::OsStrExt, ptr};
+    use std::{ffi::OsStr, os::windows::ffi::OsStrExt};
     use winapi::um::wincred::{CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC};
     let target: Vec<u16> = OsStr::new(CREDENTIAL_TARGET).encode_wide().chain(Some(0)).collect();
     let username: Vec<u16> = OsStr::new("Tencent Cloud ASR").encode_wide().chain(Some(0)).collect();
@@ -48,7 +48,6 @@ fn store_credentials(credentials: &TencentCredentials) -> Result<(), String> {
     credential.UserName = username.as_ptr() as *mut _;
     let ok = unsafe { CredWriteW(&mut credential, 0) };
     if ok == 0 { return Err(format!("无法将密钥保存到 Windows 凭据管理器（错误码 {}）。", unsafe { winapi::um::errhandlingapi::GetLastError() })); }
-    let _ = ptr::null::<u8>();
     Ok(())
 }
 
@@ -79,11 +78,9 @@ fn store_credentials(_: &TencentCredentials) -> Result<(), String> { Err("腾讯
 #[cfg(not(target_os = "windows"))]
 fn load_credentials() -> Result<TencentCredentials, String> { Err("腾讯云语音识别目前仅支持 Windows 桌面版。".into()) }
 
-pub fn save_credentials(app_id: String, secret_id: String, secret_key: String) -> Result<String, String> {
-    let credentials = TencentCredentials { app_id: app_id.trim().into(), secret_id: secret_id.trim().into(), secret_key: secret_key.trim().into() };
-    if credentials.app_id.is_empty() || credentials.app_id.len() > 32
-        || !credentials.app_id.chars().all(|c| c.is_ascii_digit())
-        || credentials.secret_id.len() < 8 || credentials.secret_id.len() > 128
+pub fn save_credentials(secret_id: String, secret_key: String) -> Result<String, String> {
+    let credentials = TencentCredentials { secret_id: secret_id.trim().into(), secret_key: secret_key.trim().into() };
+    if credentials.secret_id.len() < 8 || credentials.secret_id.len() > 128
         || credentials.secret_key.len() < 8 || credentials.secret_key.len() > 128 {
         return Err("请检查 AppID、SecretId 和 SecretKey 是否填写正确。".into());
     }
@@ -140,9 +137,9 @@ fn chrono_free_date(timestamp: i64) -> String {
 }
 
 #[derive(Deserialize)]
-struct TencentEnvelope { Response: Option<TencentResponse>, Error: Option<TencentError> }
+struct TencentEnvelope { Response: Option<TencentResponse> }
 #[derive(Deserialize)]
-struct TencentResponse { Result: Option<String>, RequestId: Option<String> }
+struct TencentResponse { Result: Option<String>, Error: Option<TencentError> }
 #[derive(Deserialize)]
 struct TencentError { Code: String, Message: String }
 
@@ -150,8 +147,8 @@ pub async fn recognize(app: AppHandle, audio_base64: String) -> Result<String, S
     let audio = BASE64.decode(&audio_base64).map_err(|_| "语音数据编码无效。".to_string())?;
     if audio.len() < 44 || audio.len() > MAX_AUDIO_BYTES { return Err("语音文件大小无效。".into()); }
     let info = crate::speech_recognition::validate_base64_wav(&audio_base64)?;
-    reserve_free_usage(&app, info.duration_ms as i64)?;
     let credentials = load_credentials()?;
+    reserve_free_usage(&app, info.duration_ms as i64)?;
     let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs() as i64;
     let body = json!({
         "ProjectId": 0, "SubServiceType": 2, "EngSerViceType": "16k_zh",
@@ -174,8 +171,9 @@ pub async fn recognize(app: AppHandle, audio_base64: String) -> Result<String, S
     let status = response.status();
     let raw = response.text().await.map_err(|e| e.to_string())?;
     let envelope: TencentEnvelope = serde_json::from_str(&raw).map_err(|_| format!("腾讯云返回了无法识别的响应（HTTP {status}）。"))?;
-    if let Some(error) = envelope.Error { return Err(format!("腾讯云识别失败：{}（{}）", error.Message, error.Code)); }
-    let result = envelope.Response.and_then(|r| r.Result).unwrap_or_default().trim().to_string();
+    let response_body = envelope.Response.ok_or_else(|| format!("腾讯云返回缺少识别结果（HTTP {status}）。"))?;
+    if let Some(error) = response_body.Error { return Err(format!("腾讯云识别失败：{}（{}）", error.Message, error.Code)); }
+    let result = response_body.Result.unwrap_or_default().trim().to_string();
     if result.is_empty() { return Err("腾讯云没有识别出有效语音，请重试。".into()); }
     Ok(result)
 }
