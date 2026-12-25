@@ -121,7 +121,7 @@ fn click_named_control_on_com_thread(process_id: u32, query: String, expected_ty
     use std::{thread, time::Duration};
     use uiautomation::{
         patterns::{UIExpandCollapsePattern, UIInvokePattern, UITogglePattern},
-        types::{ExpandCollapseState, ToggleState},
+        types::ExpandCollapseState,
         UIAutomation,
     };
     let automation = UIAutomation::new()
