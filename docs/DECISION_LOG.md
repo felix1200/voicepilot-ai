@@ -52,7 +52,7 @@ CI success confirms frontend build, Rust tests, Windows installer packaging and 
 
 **Decision:** Speech recognition quality takes priority over insisting on offline-only recognition. Keep a local/browser recognizer where it performs well, and add a provider-neutral adapter for mainland-China cloud ASR when recognition quality or runtime compatibility requires it.
 
-**Provider selection:** Do not choose a vendor by reputation or free quota alone. Benchmark Tencent Cloud ASR, Baidu AI Speech and Alibaba Cloud Intelligent Speech on the same recorded Chinese test set. Include standard Mandarin, regional accents, fast speech, background noise, English product/app names, mixed Chinese-English, and natural multi-step desktop commands. Select the best measured result; keep other providers replaceable.
+**Provider selection:** Use Baidu AI Speech as the initial provider. This is a pragmatic choice based on its published support for real-time Mandarin recognition, voice-command scenarios and a published free-call allowance. Public vendor accuracy figures are not directly comparable and are not a guarantee of real-world performance. Skip a three-vendor benchmark to accelerate delivery; keep the adapter replaceable so another provider can be introduced later if real usage shows a need.
 
 **Free-only hard gate:**
 - Cloud ASR must use free trial/free monthly resources only.
@@ -68,7 +68,7 @@ CI success confirms frontend build, Rust tests, Windows installer packaging and 
 - API secrets must stay out of the frontend bundle, logs and repository; store credentials using the Windows OS credential store.
 - Cloud ASR returns text only. Task understanding, policy checks, desktop actions and post-action verification remain inside VoicePilot.
 
-**Current implementation status:** Existing voice input uses browser/WebView SpeechRecognition with automatic restart. Cloud ASR is not yet integrated or benchmarked. Tencent documents 5 hours/month for real-time recognition and says postpaid is disabled by default; Baidu documents free test resources with a one-time allocation model. Actual account eligibility and quota must be checked in the provider console before enabling either service.
+**Current implementation status:** Existing voice input uses browser/WebView SpeechRecognition with automatic restart. Cloud ASR is not yet integrated. Baidu's public product page advertises 100,000 free calls per enterprise account with a one-year validity period; confirm the account's actual entitlement and expiry in the console before enabling requests. Do not assume the allowance renews monthly. The integration must fail closed if the remaining free quota cannot be established.
 
 
 ## 2026-12-25 — Speech audio transport contract
