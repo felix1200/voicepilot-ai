@@ -69,6 +69,7 @@ export default function App() {
   const [visionResult, setVisionResult] = useState("");
   const [visionBusy, setVisionBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  const [voiceExecuting, setVoiceExecuting] = useState(false);
   const [voiceLanguage, setVoiceLanguage] = useState<"en-US" | "zh-CN">("en-US");
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
@@ -131,24 +132,47 @@ export default function App() {
     }
   }, []);
 
+
+  async function runVoiceCommand(transcript: string) {
+    if (voiceExecuting || getPlatformKind() !== "desktop") return;
+    setVoiceExecuting(true);
+    setTask(transcript);
+    setNotice("Heard: “" + transcript + "”. Executing the supported low-risk desktop action…");
+    try {
+      const result = await desktopInvoke<string>("execute_voice_command", { transcript });
+      setNotice(result);
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(result));
+      }
+    } catch (error) {
+      const message = String(error);
+      setNotice(message);
+      if ("speechSynthesis" in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(message));
+    } finally {
+      setVoiceExecuting(false);
+      setListening(false);
+    }
+  }
+
   function toggleVoiceInput() {
     if (listening) { recognitionRef.current?.stop(); return; }
     const speechWindow = window as unknown as { SpeechRecognition?: SpeechRecognitionConstructor; webkitSpeechRecognition?: SpeechRecognitionConstructor; };
     const SpeechRecognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
-    if (!SpeechRecognition) { setNotice("Voice input is not available in this Windows WebView. Use Windows voice typing (Win + H), or type your task."); return; }
+    if (!SpeechRecognition) { setNotice("Voice recognition is not available in this WebView. Try Windows voice typing (Win + H), or use a supported browser build."); return; }
     try {
       const recognition = new SpeechRecognition();
       recognition.lang = voiceLanguage; recognition.continuous = false; recognition.interimResults = false;
       recognition.onresult = (event) => {
         const transcript = Array.from(event.results).slice(event.resultIndex).map((result) => result[0]?.transcript ?? "").join(" ").trim();
-        if (transcript) { setTask((current) => current.trim() ? current.trim() + " " + transcript : transcript); setNotice("Voice transcription added. Review the text before generating a plan."); }
+        if (transcript) { void runVoiceCommand(transcript); }
       };
       recognition.onerror = (event) => {
         const messages: Record<string, string> = { "not-allowed": "Microphone access was blocked. Allow microphone access in Windows settings and try again.", "no-speech": "No speech was detected. Please try again.", "audio-capture": "No microphone was found. Connect a microphone and try again.", "network": "The speech service is unavailable. Check your internet connection or use Windows voice typing (Win + H)." };
         setNotice(messages[event.error] ?? ("Voice input failed: " + event.error + ". You can still type your task.")); setListening(false);
       };
       recognition.onend = () => setListening(false); recognitionRef.current = recognition;
-      setNotice("Listening… Speak clearly. Transcription may be processed by the browser or operating-system speech service; it is not guaranteed to run offline.");
+      setNotice("Listening… Say “open Notepad and type …”, “open Calculator”, “open Paint”, or “open File Explorer”.");
       setListening(true); recognition.start();
     } catch (error) { setListening(false); setNotice("Could not start voice input: " + String(error)); }
   }
@@ -318,10 +342,10 @@ export default function App() {
           <div className="content">
             <div className="kicker">—　YOUR DESKTOP, IN YOUR CONTROL</div>
             <h1>What would you like<br/>to get <em>done?</em></h1>
-            <p className="intro">Describe an outcome. Your local AI will turn it into a plan for you to review.</p>
+            <p className="intro">Speak naturally. VoicePilot can open a few common Windows apps and dictate into Notepad; unsupported actions are skipped safely.</p>
             {getPlatformKind() === "desktop" && (
               <section className="safe-action-panel">
-                <div><small>CONTROLLED DESKTOP ACTION · FIRST TOOL</small><b>Open a website</b><p>VoicePilot can open a public website after you review the address and confirm. No shell commands, file access, or background actions are enabled.</p></div>
+                <div><small>VOICE-FIRST DESKTOP CONTROL</small><b>Say it. Let your PC do it.</b><p>Try: “打开记事本并输入今天的工作计划”。Supported now: Notepad dictation, Calculator, Paint, and File Explorer. No shell commands or arbitrary app paths.</p></div>
                 <div className="safe-action-controls">
                   <input type="url" value={websiteUrl} onChange={event => setWebsiteUrl(event.target.value)} onKeyDown={event => { if (event.key === "Enter") void openWebsite(); }} placeholder="https://example.com" aria-label="Website address" />
                   <button className="send" disabled={!websiteUrl.trim() || openingWebsite} onClick={() => void openWebsite()}>{openingWebsite ? "Opening…" : "Review & open ↗"}</button>
@@ -330,9 +354,9 @@ export default function App() {
             )}
             <div className="composer">
               <textarea value={task} onChange={e => setTask(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void createPlan(); } }} placeholder="Describe a task… e.g. Help me organize a project checklist" aria-label="Describe a task"/>
-              <footer><small>↵ Generate a plan · Shift + ↵ New line</small><div><select aria-label="Voice input language" value={voiceLanguage} onChange={e => setVoiceLanguage(e.target.value as typeof voiceLanguage)} disabled={listening}><option value="en-US">Voice · English</option><option value="zh-CN">语音 · 中文</option></select><button className={listening ? "voice listening" : "voice"} onClick={toggleVoiceInput} aria-pressed={listening}>{listening ? "■ Stop listening" : "◉ Voice input"}</button><button className="save-task" disabled={!task.trim() || saving || planning} onClick={() => void submit()}>{saving ? "Saving…" : "Save task"}</button><button className="send" disabled={!task.trim() || saving || planning} onClick={() => void createPlan()}>{planning ? "Planning…" : "Plan with local AI　↗"}</button></div></footer>
+              <footer><small>↵ Generate a plan · Shift + ↵ New line</small><div><select aria-label="Voice input language" value={voiceLanguage} onChange={e => setVoiceLanguage(e.target.value as typeof voiceLanguage)} disabled={listening}><option value="en-US">Voice · English</option><option value="zh-CN">语音 · 中文</option></select><button className={listening ? "voice listening" : "voice"} onClick={toggleVoiceInput} aria-pressed={listening}>{listening ? "■ Stop listening" : voiceExecuting ? "Working…" : "◉ Speak & execute"}</button><button className="save-task" disabled={!task.trim() || saving || planning} onClick={() => void submit()}>{saving ? "Saving…" : "Save task"}</button><button className="send" disabled={!task.trim() || saving || planning} onClick={() => void createPlan()}>{planning ? "Planning…" : "Plan with local AI　↗"}</button></div></footer>
             </div>
-            <p className="voice-privacy">Voice input uses the speech-recognition service provided by the Windows WebView/browser when available. Audio may be sent to that provider; offline recognition is not guaranteed. For offline dictation, use Windows voice typing or wait for the local Whisper integration.</p>
+            <p className="voice-privacy">Voice recognition availability depends on the Windows WebView speech service; it may process audio online. This first release executes only a fixed low-risk app allowlist. Notepad dictation is typed locally; no shell commands are accepted.</p>
             {notice && <p className="notice" role="status">{notice}</p>}
             {plan && <section className="plan-panel" aria-live="polite"><div className="plan-heading"><div><small>LOCAL AI · DRAFT PLAN</small><h2>{plan.summary}</h2></div><span>REVIEW ONLY</span></div><ol>{plan.steps.map((step, index) => <li key={index}><b>{step.title}</b><p>{step.detail}</p></li>)}</ol><p className="plan-safety">This is a suggestion only. VoicePilot has not opened apps, read files, run commands, or changed your device.</p></section>}
             <p className="trust">⌑　Task planning runs locally through the managed llama.cpp engine. Your task stays on this device.</p>

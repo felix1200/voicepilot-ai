@@ -195,6 +195,59 @@ fn evaluate_action_proposal(proposal: ActionProposal) -> Result<PolicyDecision, 
 }
 
 
+
+/// Executes only a small, explicit allowlist of low-risk desktop voice actions.
+/// The model is never allowed to provide an executable path or shell command.
+#[tauri::command]
+fn execute_voice_command(transcript: String) -> Result<String, String> {
+    let spoken = transcript.trim();
+    if spoken.is_empty() || spoken.chars().count() > 2000 {
+        return Err("Please say a short desktop command (up to 2,000 characters).".into());
+    }
+    let normalized = spoken.to_lowercase();
+    let app: Option<(&str, &str)> = if normalized.contains("记事本") || normalized.contains("notepad") {
+        Some(("notepad.exe", "Notepad"))
+    } else if normalized.contains("计算器") || normalized.contains("calculator") || normalized.contains("calc") {
+        Some(("calc.exe", "Calculator"))
+    } else if normalized.contains("画图") || normalized.contains("paint") {
+        Some(("mspaint.exe", "Paint"))
+    } else if normalized.contains("文件资源管理器") || normalized.contains("资源管理器") || normalized.contains("file explorer") || normalized.contains("explorer") {
+        Some(("explorer.exe", "File Explorer"))
+    } else {
+        None
+    }.ok_or_else(|| "This first release supports Notepad, Calculator, Paint, and File Explorer. Try: “打开记事本并输入……”".to_string())?;
+
+    let markers = ["并输入", "然后输入", "输入", "and type", "then type", "type"];
+    let typed = markers.iter().find_map(|marker| {
+        spoken.find(marker).map(|index| spoken[index + marker.len()..].trim().trim_matches([' ', '，', ',', '。', '.']).to_string())
+    }).filter(|value| !value.is_empty());
+
+    if typed.is_some() && app.0 != "notepad.exe" {
+        return Err("For safety, voice typing is enabled only in Notepad in this first release. Open Notepad and dictate your text.".into());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::{process::Command, thread, time::Duration};
+        Command::new(app.0).spawn().map_err(|e| format!("Could not open {}: {e}", app.1))?;
+        if let Some(text) = typed {
+            thread::sleep(Duration::from_millis(900));
+            let mut enigo = enigo::Enigo::new(&enigo::Settings::default())
+                .map_err(|e| format!("Keyboard control could not start: {e}"))?;
+            enigo::Keyboard::text(&mut enigo, &text)
+                .map_err(|e| format!("Could not type the dictated text: {e}"))?;
+            Ok(format!("Opened Notepad and typed {} characters.", text.chars().count()))
+        } else {
+            Ok(format!("Opened {}.", app.1))
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        Err("Direct desktop control is currently supported in the Windows app only.".into())
+    }
+}
+
 /// Opens a user-supplied public website in the default browser.
 /// This is the only external desktop action enabled in the MVP.
 fn validate_public_web_url(input: &str) -> Result<Url, String> {
@@ -381,6 +434,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_runtime_status,
             open_website,
+            execute_voice_command,
             get_ollama_status,
             get_local_runtime_manifest,
             get_local_ai_install_status,
