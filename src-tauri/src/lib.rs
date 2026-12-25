@@ -696,12 +696,18 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             }
             wait_for_foreground_process(&["excel.exe"], "Excel")?;
             for (index, value) in values.iter().enumerate() {
+                if window_inspection::foreground_process_name().as_deref() != Some("excel.exe") {
+                    return Err(format!("填写第 {} 个单元格前，Excel 已不再是活动窗口；后续输入已停止。", index + 1));
+                }
                 enigo.text(value).map_err(|e| format!("Excel 单元格输入失败：{e}"))?;
                 if index + 1 < values.len() {
                     enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string())?;
+                    if window_inspection::foreground_process_name().as_deref() != Some("excel.exe") {
+                        return Err(format!("第 {} 个单元格输入后活动窗口发生变化；后续输入已停止。", index + 1));
+                    }
                 }
             }
-            return Ok(format!("已向 Excel 当前行填写 {} 个单元格。请检查后保存；VoicePilot 不会覆盖或删除工作簿。", values.len()));
+            return Ok(format!("已向 Excel 当前行发送 {} 个单元格的键盘输入。请检查结果后保存；VoicePilot 不会覆盖或删除工作簿。", values.len()));
         }
 
         // Generic text entry is allowed only into a verified, focused, non-password text control.
