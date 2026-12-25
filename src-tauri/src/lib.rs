@@ -262,6 +262,15 @@ fn spoken_control_click_target(spoken: &str) -> Option<(String, String)> {
     Some((query.to_string(), (*kind).to_string()))
 }
 
+fn split_explicit_send_suffix(message: &str) -> (&str, bool) {
+    const SUFFIXES: [&str; 6] = ["然后发送", "并发送", "再发送", "立即发送", "直接发送", "发送出去"];
+    if let Some(suffix) = SUFFIXES.iter().find(|suffix| message.ends_with(**suffix)) {
+        (message.strip_suffix(suffix).unwrap_or(message).trim_end(), true)
+    } else {
+        (message, false)
+    }
+}
+
 fn spoken_safe_button_click_query(spoken: &str) -> Option<&str> {
     let mut text = spoken.trim();
     for prefix in ["请帮我", "麻烦你", "帮我", "请"] {
@@ -590,12 +599,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             let raw_message = ["发消息", "发送消息", "说", "输入"]
                 .iter().find_map(|marker| spoken.find(marker).map(|i| spoken[i + marker.len()..].trim()))
                 .unwrap_or("");
-            let send_suffixes = ["然后发送", "并发送", "再发送", "立即发送", "直接发送", "发送出去"];
-            let send_requested = send_suffixes.iter().any(|suffix| raw_message.ends_with(suffix));
-            let message = send_suffixes.iter()
-                .find_map(|suffix| raw_message.strip_suffix(suffix))
-                .unwrap_or(raw_message)
-                .trim();
+            let (message, send_requested) = split_explicit_send_suffix(raw_message);
             if !recipient.is_empty() && !message.is_empty() {
                 wait_for_foreground_process(&["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"], "微信")?;
                 shortcut(&mut enigo, Key::F)?;
@@ -930,6 +934,14 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wechat_sends_only_when_the_user_explicitly_requests_it() {
+        assert_eq!(split_explicit_send_suffix("下午三点开会然后发送"), ("下午三点开会", true));
+        assert_eq!(split_explicit_send_suffix("请把文件发我并发送"), ("请把文件发我", true));
+        assert_eq!(split_explicit_send_suffix("下午三点开会"), ("下午三点开会", false));
+        assert_eq!(split_explicit_send_suffix("发送出去"), ("", true));
+    }
 
     #[test]
     fn natural_button_click_requires_a_specific_target() {
