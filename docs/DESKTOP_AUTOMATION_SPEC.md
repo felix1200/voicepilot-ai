@@ -294,3 +294,17 @@ The first semantic UI Automation slice is also present: VoicePilot can read the 
 The Windows desktop command path now supports a read-only voice request such as "查找按钮 保存". It scopes the search to the process owning the current foreground window, searches a bounded UI Automation control tree, and returns up to ten visible, enabled candidates with their accessible names, control types, and automation IDs. The user is told that discovery does not click or activate anything.
 
 This is deliberately a two-stage, narrow interaction feature. Discovery is read-only and duplicate names remain separate candidates; no first-match auto-click is performed. A separate explicit voice phrase ("确认点击搜索按钮") may activate a unique, visible, enabled button only when its accessible name is on a small low-risk allowlist (Search/Find/Refresh/Expand/Collapse in Chinese or English). The app process and foreground window are rechecked immediately before the click. Submit, send, delete, pay, save, purchase, and other buttons are not in the allowlist. Control values are not read. The click request itself is not treated as proof that the application completed the intended task; the user is told that the resulting state still needs verification.
+
+### 12.2 Everyday desktop commands milestone — 2026-12-24
+
+Implementation has started with common, high-frequency operations ahead of deeper Excel integration:
+
+- Open common installed apps through a bounded alias list: Notepad, Calculator, Paint, File Explorer, Chrome, Edge, Word, PowerPoint, Outlook, and Task Manager. Excel and WeChat retain their dedicated launch paths.
+- Open a public website or search the web using the existing HTTP/HTTPS validation and search flow.
+- Maximize, minimize, and restore the foreground window; a uniquely matched open window can also be targeted by title or process name.
+- Switch to a uniquely matched open window by a natural-language target such as "切换到微信". Ambiguous matches are rejected.
+- Search the web from a short spoken query; invoke the current application's Find shortcut with "查找".
+- Use common editing shortcuts: select all, copy, paste, undo, and redo.
+- Enter dictated text only when Windows UI Automation confirms that an enabled, non-password text control currently owns keyboard focus. The text is not submitted or sent automatically.
+
+These are command-path implementations, not yet a Windows-tested release. The next validation pass must check app aliases on a clean Windows machine, foreground switching and window-state verification, Chinese/English text-control labels, and keyboard shortcut behavior. If focus cannot be verified, generic text entry stops without typing.
