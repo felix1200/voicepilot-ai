@@ -286,3 +286,5 @@ These checks reduce accidental input into the wrong application, but they are no
 - Action outcomes are not yet verified through accessibility trees or application APIs.
 
 Do not describe the current build as full browser/WeChat/Excel automation. The next implementation milestone is semantic UI Automation discovery and target verification, followed by application-specific Excel automation.
+
+The first semantic UI Automation slice is also present: VoicePilot can read the currently focused control's accessible name, localized control type, automation ID, class name, process ID, enabled/offscreen state, and keyboard-focus state. This bounded metadata is supplied to local task planning as untrusted observational context, and the user can ask what control currently has focus. The implementation does not yet traverse the full control tree, read control values, or invoke UI Automation action patterns.
