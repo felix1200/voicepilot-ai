@@ -259,8 +259,10 @@ export default function App() {
                 setVoiceSessionActive(false);
                 break;
               }
-              setNotice("云端语音识别暂时不可用：" + message);
-              await new Promise(resolve => window.setTimeout(resolve, 1200));
+              setNotice("云端语音识别暂时不可用，已停止本次云端会话以避免重复请求：" + message);
+              voiceSessionRef.current = false;
+              setVoiceSessionActive(false);
+              break;
             } finally {
               if (speechAbortRef.current === controller) speechAbortRef.current = null;
             }
