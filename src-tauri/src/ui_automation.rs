@@ -96,6 +96,34 @@ pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
         .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
 }
 
+#[cfg(target_os = "windows")]
+fn focused_text_value_on_com_thread(expected_process_id: u32) -> Option<String> {
+    use uiautomation::{patterns::UIValuePattern, UIAutomation};
+
+    let automation = UIAutomation::new().ok()?;
+    let element = automation.get_focused_element().ok()?;
+    let summary = summarize_element(&element);
+    let kind = summary.control_type.to_ascii_lowercase();
+    let is_text_control = kind.contains("edit") || kind.contains("编辑")
+        || kind.contains("document") || kind.contains("文档");
+    if summary.process_id != expected_process_id || !summary.is_enabled
+        || !summary.has_keyboard_focus || summary.is_password || !is_text_control
+    {
+        return None;
+    }
+    // Read only inside the native process for immediate verification; never log, serialize,
+    // speak, or send the field value to the local model or a remote service.
+    element.get_pattern::<UIValuePattern>().ok()?.get_value().ok()
+}
+
+#[cfg(target_os = "windows")]
+pub fn focused_text_value(expected_process_id: u32) -> Option<String> {
+    std::thread::spawn(move || focused_text_value_on_com_thread(expected_process_id))
+        .join()
+        .ok()
+        .flatten()
+}
+
 #[cfg(not(target_os = "windows"))]
 pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
     Err("Semantic UI Automation is available in the Windows desktop app only.".into())
