@@ -43,6 +43,16 @@ pub struct AgentExecutionResult {
     pub message: String,
 }
 
+fn has_positive_intent(task: &str, terms: &[&str]) -> bool {
+    terms.iter().any(|term| {
+        task.match_indices(term).any(|(index, _)| {
+            let prefix = task[..index].chars().rev().take(10).collect::<String>();
+            !["不要", "别", "不需要", "不必", "勿", "do not", "don't", "never", "not "]
+                .iter().any(|negation| prefix.contains(negation))
+        })
+    })
+}
+
 fn explicitly_authorized_sensitive_control(control_name: &str, user_task: &str) -> bool {
     let name = control_name.to_ascii_lowercase();
     let task = user_task.to_ascii_lowercase();
@@ -55,7 +65,7 @@ fn explicitly_authorized_sensitive_control(control_name: &str, user_task: &str) 
     ];
     checks.iter().all(|(control_terms, task_terms)| {
         !control_terms.iter().any(|term| name.contains(*term))
-            || task_terms.iter().any(|term| task.contains(*term))
+            || has_positive_intent(&task, task_terms)
     })
 }
 
@@ -249,6 +259,8 @@ mod tests {
         assert!(!super::explicitly_authorized_sensitive_control("发送", "帮我写一条消息"));
         assert!(super::explicitly_authorized_sensitive_control("保存", "保存当前文档"));
         assert!(!super::explicitly_authorized_sensitive_control("删除", "整理一下这个文件夹"));
+        assert!(!super::explicitly_authorized_sensitive_control("发送", "不要发送这条消息"));
+        assert!(!super::explicitly_authorized_sensitive_control("delete", "do not delete the file"));
         assert!(super::explicitly_authorized_sensitive_control("打开设置", "打开设置"));
     }
 
