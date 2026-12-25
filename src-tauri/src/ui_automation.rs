@@ -2,7 +2,7 @@ use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FocusedControl {
+pub struct ControlSummary {
     pub name: String,
     pub control_type: String,
     pub automation_id: String,
@@ -17,8 +17,8 @@ pub struct FocusedControl {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopControlContext {
-    pub focused: FocusedControl,
-    pub visible_controls: Vec<FocusedControl>,
+    pub focused: ControlSummary,
+    pub visible_controls: Vec<ControlSummary>,
 }
 
 fn limit_text(value: String, max_chars: usize) -> String {
@@ -61,14 +61,14 @@ fn inspect_on_com_thread() -> Result<DesktopControlContext, String> {
 }
 
 #[cfg(target_os = "windows")]
-fn summarize_element(element: &uiautomation::UIElement) -> FocusedControl {
+fn summarize_element(element: &uiautomation::UIElement) -> ControlSummary {
     let is_password = element.is_password().unwrap_or(false);
     let name = if is_password {
         "[password field]".to_string()
     } else {
         limit_text(element.get_name().unwrap_or_default(), 120)
     };
-    FocusedControl {
+    ControlSummary {
         name,
         control_type: limit_text(element.get_localized_control_type().unwrap_or_default(), 60),
         automation_id: limit_text(element.get_automation_id().unwrap_or_default(), 80),
