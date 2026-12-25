@@ -12,6 +12,7 @@ use tauri::{AppHandle, Manager};
 type HmacSha256 = Hmac<Sha256>;
 const CREDENTIAL_TARGET: &str = "VoicePilotAI/TencentCloudASR";
 const ROLLING_FREE_CAP_MS: i64 = 4 * 60 * 60 * 1000; // Keep a 1-hour safety margin below Tencent's published 5h monthly allowance.
+const ROLLING_FREE_CALL_CAP: i64 = 4_000; // Keep 1,000 calls in reserve below the published 5,000/month allowance.
 const MAX_AUDIO_BYTES: usize = 1_000_000;
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -102,7 +103,8 @@ fn reserve_free_usage(app: &AppHandle, duration_ms: i64) -> Result<(), String> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs() as i64;
     let used: i64 = tx.query_row("SELECT COALESCE(SUM(duration_ms), 0) FROM voicepilot_asr_usage WHERE used_at >= ?1", params![now - 30 * 24 * 60 * 60], |row| row.get(0)).map_err(|e| e.to_string())?;
-    if used.saturating_add(duration_ms) > ROLLING_FREE_CAP_MS {
+    let calls: i64 = tx.query_row("SELECT COUNT(*) FROM voicepilot_asr_usage WHERE used_at >= ?1", params![now - 30 * 24 * 60 * 60], |row| row.get(0)).map_err(|e| e.to_string())?;
+    if used.saturating_add(duration_ms) > ROLLING_FREE_CAP_MS || calls >= ROLLING_FREE_CALL_CAP {
         return Err("VoicePilot 已达到本地 30 天云端语音免费用量保护上限。为避免产生费用，已停止云端识别。".into());
     }
     tx.execute("INSERT INTO voicepilot_asr_usage (used_at, duration_ms) VALUES (?1, ?2)", params![now, duration_ms]).map_err(|e| e.to_string())?;
