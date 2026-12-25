@@ -97,31 +97,62 @@ pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
 }
 
 #[cfg(target_os = "windows")]
-fn focused_text_value_on_com_thread(expected_process_id: u32) -> Option<String> {
+fn set_focused_text_value_on_com_thread(
+    expected_process_id: u32,
+    text: String,
+) -> Result<String, String> {
     use uiautomation::{patterns::UIValuePattern, UIAutomation};
 
-    let automation = UIAutomation::new().ok()?;
-    let element = automation.get_focused_element().ok()?;
+    let automation = UIAutomation::new()
+        .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let element = automation.get_focused_element()
+        .map_err(|_| "无法识别当前获得焦点的输入框。".to_string())?;
     let summary = summarize_element(&element);
     let kind = summary.control_type.to_ascii_lowercase();
     let is_text_control = kind.contains("edit") || kind.contains("编辑")
         || kind.contains("document") || kind.contains("文档");
     if summary.process_id != expected_process_id || !summary.is_enabled
         || !summary.has_keyboard_focus || summary.is_password || !is_text_control
+        || crate::window_inspection::foreground_process_id() != Some(expected_process_id)
     {
-        return None;
+        return Err("活动窗口或输入框焦点已变化，本次没有输入文字。".into());
     }
-    // Read only inside the native process for immediate verification; never log, serialize,
-    // speak, or send the field value to the local model or a remote service.
-    element.get_pattern::<UIValuePattern>().ok()?.get_value().ok()
+
+    let pattern = element.get_pattern::<UIValuePattern>()
+        .map_err(|_| "当前输入框不支持安全的文本值写入，本次没有输入。".to_string())?;
+    if pattern.is_readonly().unwrap_or(true) {
+        return Err("当前输入框为只读状态，本次没有输入。".into());
+    }
+    // To avoid silently replacing existing user content, this agent path only writes to
+    // an empty field. UIA writes to the captured element itself, never to whichever
+    // window happens to receive synthetic keyboard input during a focus race.
+    if !pattern.get_value().map_err(|_| "无法确认输入框当前内容，本次没有输入。".to_string())?.is_empty() {
+        return Err("目标输入框已有内容。为避免覆盖用户文字，请先清空输入框后重试。".into());
+    }
+
+    pattern.set_value(&text)
+        .map_err(|_| "Windows 未能写入目标输入框。".to_string())?;
+    let actual = pattern.get_value()
+        .map_err(|_| "文字已提交给目标输入框，但无法读取回验证结果。".to_string())?;
+    if actual != text {
+        return Err("输入框内容与预期不一致，后续操作已停止。".into());
+    }
+    if crate::window_inspection::foreground_process_id() != Some(expected_process_id) {
+        return Err("文字已写入原先确认的输入框，但活动窗口随后发生变化；后续操作已停止。".into());
+    }
+    Ok("已通过 Windows UI Automation 写入目标输入框，并验证文本内容。".into())
 }
 
 #[cfg(target_os = "windows")]
-pub fn focused_text_value(expected_process_id: u32) -> Option<String> {
-    std::thread::spawn(move || focused_text_value_on_com_thread(expected_process_id))
+pub fn set_focused_text_value(expected_process_id: u32, text: String) -> Result<String, String> {
+    std::thread::spawn(move || set_focused_text_value_on_com_thread(expected_process_id, text))
         .join()
-        .ok()
-        .flatten()
+        .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_focused_text_value(_expected_process_id: u32, _text: String) -> Result<String, String> {
+    Err("安全文本输入仅支持 Windows 桌面版。".into())
 }
 
 #[cfg(not(target_os = "windows"))]
