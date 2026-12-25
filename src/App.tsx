@@ -50,7 +50,7 @@ export default function App() {
   const [openingWebsite, setOpeningWebsite] = useState(false);
   const [notice, setNotice] = useState("");
   const [activity, setActivity] = useState<Activity[]>([]);
-  const [runtimeLabel, setRuntimeLabel] = useState("Checking desktop runtime…");
+  const [runtimeLabel, setRuntimeLabel] = useState("正在检查电脑连接…");
   const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null);
   const [checkingOllama, setCheckingOllama] = useState(false);
   const [localInstallStatus, setLocalInstallStatus] = useState<LocalInstallStatus | null>(null);
@@ -70,7 +70,7 @@ export default function App() {
   const [visionBusy, setVisionBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceExecuting, setVoiceExecuting] = useState(false);
-  const [voiceLanguage, setVoiceLanguage] = useState<"en-US" | "zh-CN">("en-US");
+  const [voiceLanguage, setVoiceLanguage] = useState<"en-US" | "zh-CN">("zh-CN");
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   async function refreshHistory() {
@@ -121,8 +121,8 @@ export default function App() {
 
   useEffect(() => {
     desktopInvoke<RuntimeStatus>("get_runtime_status")
-      .then((status) => setRuntimeLabel(`Desktop runtime · v${status.appVersion} · ${status.mode}`))
-      .catch(() => setRuntimeLabel("Browser preview · desktop runtime unavailable"));
+      .then(() => setRuntimeLabel("桌面端已连接"))
+      .catch(() => setRuntimeLabel("网页预览模式"));
     void refreshHistory();
     void refreshOllamaStatus();
     void refreshLocalAIStatus();
@@ -137,7 +137,7 @@ export default function App() {
     if (voiceExecuting || getPlatformKind() !== "desktop") return;
     setVoiceExecuting(true);
     setTask(transcript);
-    setNotice("Heard: “" + transcript + "”. Executing the supported low-risk desktop action…");
+    setNotice("已听到：“" + transcript + "”。正在执行允许的电脑操作…");
     try {
       const result = await desktopInvoke<string>("execute_voice_command", { transcript });
       setNotice(result);
@@ -159,7 +159,7 @@ export default function App() {
     if (listening) { recognitionRef.current?.stop(); return; }
     const speechWindow = window as unknown as { SpeechRecognition?: SpeechRecognitionConstructor; webkitSpeechRecognition?: SpeechRecognitionConstructor; };
     const SpeechRecognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
-    if (!SpeechRecognition) { setNotice("Voice recognition is not available in this WebView. Try Windows voice typing (Win + H), or use a supported browser build."); return; }
+    if (!SpeechRecognition) { setNotice("当前环境暂不支持语音识别。你可以按 Win + H 使用 Windows 语音输入，或改用支持语音的浏览器版本。"); return; }
     try {
       const recognition = new SpeechRecognition();
       recognition.lang = voiceLanguage; recognition.continuous = false; recognition.interimResults = false;
@@ -172,7 +172,7 @@ export default function App() {
         setNotice(messages[event.error] ?? ("Voice input failed: " + event.error + ". You can still type your task.")); setListening(false);
       };
       recognition.onend = () => setListening(false); recognitionRef.current = recognition;
-      setNotice("Listening… Say “open Notepad and type …”, “open Calculator”, “open Paint”, or “open File Explorer”.");
+      setNotice("正在聆听，请直接说出你想让电脑完成的任务。");
       setListening(true); recognition.start();
     } catch (error) { setListening(false); setNotice("Could not start voice input: " + String(error)); }
   }
