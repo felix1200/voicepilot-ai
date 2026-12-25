@@ -93,6 +93,54 @@ pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
     Err("Semantic UI Automation is available in the Windows desktop app only.".into())
 }
 
+#[cfg(target_os = "windows")]
+fn find_named_controls_on_com_thread(process_id: u32, query: String) -> Result<Vec<ControlSummary>, String> {
+    use uiautomation::UIAutomation;
+
+    let automation = UIAutomation::new()
+        .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let elements = automation.create_matcher()
+        .process_id(process_id)
+        .depth(6)
+        .timeout(0)
+        .contains_name(query)
+        .find_all()
+        .map_err(|_| "没有找到符合名称的控件。".to_string())?;
+
+    let mut matches = Vec::new();
+    for element in elements {
+        let summary = summarize_element(&element);
+        if !summary.is_offscreen && summary.is_enabled
+            && (!summary.name.is_empty() || !summary.automation_id.is_empty())
+        {
+            matches.push(summary);
+        }
+        if matches.len() >= 10 {
+            break;
+        }
+    }
+    Ok(matches)
+}
+
+#[cfg(target_os = "windows")]
+pub fn find_named_controls(process_id: u32, query: String) -> Result<Vec<ControlSummary>, String> {
+    if process_id == 0 {
+        return Err("无法确认当前活动应用的进程。".into());
+    }
+    let query = query.trim().to_string();
+    if query.is_empty() || query.chars().count() > 80 {
+        return Err("请提供 1 到 80 个字符的控件名称。".into());
+    }
+    std::thread::spawn(move || find_named_controls_on_com_thread(process_id, query))
+        .join()
+        .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn find_named_controls(_process_id: u32, _query: String) -> Result<Vec<ControlSummary>, String> {
+    Err("控件查找仅支持 Windows 桌面版。".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::limit_text;

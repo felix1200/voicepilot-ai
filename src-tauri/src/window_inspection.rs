@@ -111,6 +111,13 @@ pub fn foreground_process_name() -> Option<String> {
         .map(|window| window.process_name.to_ascii_lowercase())
 }
 
+pub fn foreground_process_id() -> Option<u32> {
+    list_visible_windows()
+        .into_iter()
+        .find(|window| window.is_foreground)
+        .map(|window| window.process_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::process_name_from_path;

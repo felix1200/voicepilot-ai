@@ -228,6 +228,35 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
         use enigo::{Direction, Enigo, Key, Keyboard, Settings};
         use std::{thread, time::Duration};
 
+        if lower.contains("查找控件") || lower.contains("查找按钮") || lower.contains("找按钮") {
+            let query = ["查找控件", "查找按钮", "找按钮"]
+                .iter()
+                .find_map(|marker| spoken.find(marker).map(|index| spoken[index + marker.len()..].trim()))
+                .unwrap_or("")
+                .trim_matches(|character: char| character == '：' || character == ':' || character == ' ' || character == '，' || character == ',');
+            if query.is_empty() {
+                return Err("请说出要查找的控件名称，例如：查找按钮 保存。".into());
+            }
+            let process_id = window_inspection::foreground_process_id()
+                .ok_or_else(|| "无法确认当前活动窗口，请先切换到要查找的应用。".to_string())?;
+            let controls = ui_automation::find_named_controls(process_id, query.to_string())?;
+            if controls.is_empty() {
+                return Ok(format!("在当前应用中没有找到名称包含“{query}”的可见且可用控件。"));
+            }
+            let descriptions = controls.iter().enumerate().map(|(index, control)| {
+                format!("{}. {}（{}，控件标识：{}）",
+                    index + 1,
+                    if control.name.is_empty() { "未命名控件" } else { &control.name },
+                    if control.control_type.is_empty() { "未知类型" } else { &control.control_type },
+                    if control.automation_id.is_empty() { "无" } else { &control.automation_id })
+            }).collect::<Vec<_>>();
+            return Ok(format!(
+                "找到 {} 个候选控件：{}。目前只完成目标定位，不会自动点击；请先确认具体目标。",
+                controls.len(),
+                descriptions.join("；")
+            ));
+        }
+
         if lower.contains("当前焦点控件") || lower.contains("当前输入框") || lower.contains("光标在哪") {
             let context = ui_automation::inspect_focused_control()?;
             let control = context.focused;
