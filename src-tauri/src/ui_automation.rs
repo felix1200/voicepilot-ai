@@ -102,42 +102,65 @@ pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
 }
 
 
-#[cfg(target_os = "windows")]
-fn click_named_button_on_com_thread(process_id: u32, query: String) -> Result<(), String> {
-    use uiautomation::types::ControlType;
-    use uiautomation::UIAutomation;
+fn control_type_matches(expected: &str, actual: &str) -> bool {
+    let expected = expected.trim().to_lowercase();
+    let actual = actual.trim().to_lowercase();
+    match expected.as_str() {
+        "button" => actual.contains("button") || actual.contains("按钮"),
+        "edit" => actual.contains("edit") || actual.contains("编辑") || actual.contains("输入"),
+        "combobox" => actual.contains("combo") || actual.contains("组合框") || actual.contains("下拉"),
+        "checkbox" => actual.contains("check") || actual.contains("复选"),
+        "menuitem" => actual.contains("menu item") || actual.contains("菜单项"),
+        "hyperlink" => actual.contains("hyperlink") || actual.contains("链接"),
+        _ => false,
+    }
+}
 
+#[cfg(target_os = "windows")]
+fn click_named_control_on_com_thread(process_id: u32, query: String, expected_type: String) -> Result<(), String> {
+    use uiautomation::UIAutomation;
     let automation = UIAutomation::new()
         .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
     let elements = automation.create_matcher()
         .process_id(process_id)
-        .control_type(ControlType::Button)
         .depth(6)
         .timeout(0)
         .name(query.clone())
         .find_all()
-        .map_err(|_| "没有找到名称完全匹配的按钮。".to_string())?;
-
+        .map_err(|_| "没有找到名称完全匹配的控件。".to_string())?;
     let mut candidates = elements.into_iter().filter(|element| {
-        element.is_enabled().unwrap_or(false) && !element.is_offscreen().unwrap_or(true)
+        let summary = summarize_element(element);
+        summary.is_enabled && !summary.is_offscreen
+            && control_type_matches(&expected_type, &summary.control_type)
     });
-    let target = candidates.next().ok_or_else(|| "没有找到可见且可用的匹配按钮。".to_string())?;
+    let target = candidates.next().ok_or_else(|| format!("没有找到可见、可用且类型为 {expected_type} 的同名控件。"))?;
     if candidates.next().is_some() {
-        return Err("找到多个同名按钮。为避免误操作，请先切换到目标更明确的窗口。".into());
+        return Err("找到多个同名同类型控件。为避免误操作，请先缩小目标范围。".into());
     }
-    let actual_name = target.get_name().unwrap_or_default();
-    if actual_name.trim().is_empty() {
-        return Err("目标按钮没有可验证的名称，已取消操作。".into());
-    }
-    if target.get_process_id().unwrap_or_default() != process_id
+    let summary = summarize_element(&target);
+    if summary.name.trim().is_empty() || summary.process_id != process_id
         || crate::window_inspection::foreground_process_id() != Some(process_id)
+        || !summary.is_enabled || summary.is_offscreen
     {
-        return Err("按钮所属应用或当前活动窗口已变化，本次操作已取消。".into());
+        return Err("控件所属应用、可见状态或可用状态已变化，本次操作已取消。".into());
     }
-    if !target.is_enabled().unwrap_or(false) || target.is_offscreen().unwrap_or(true) {
-        return Err("按钮状态已变化或不再可见，本次操作已取消。".into());
+    target.click().map_err(|_| "Windows 未能点击该控件；没有确认操作结果。".to_string())
+}
+
+#[cfg(target_os = "windows")]
+pub fn click_named_control(process_id: u32, query: String, expected_type: String) -> Result<(), String> {
+    if process_id == 0 { return Err("无法确认当前活动应用的进程。".into()); }
+    let query = normalize_control_query(&query)?;
+    if !matches!(expected_type.as_str(), "button" | "edit" | "combobox" | "checkbox" | "menuitem" | "hyperlink") {
+        return Err("暂不支持这种控件类型。".into());
     }
-    target.click().map_err(|_| "Windows 未能点击该按钮；没有确认操作结果。".to_string())
+    std::thread::spawn(move || click_named_control_on_com_thread(process_id, query, expected_type))
+        .join().map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn click_named_control(_process_id: u32, _query: String, _expected_type: String) -> Result<(), String> {
+    Err("控件操作仅支持 Windows 桌面版。".into())
 }
 
 #[cfg(target_os = "windows")]
@@ -206,6 +229,20 @@ pub fn find_named_controls(_process_id: u32, _query: String) -> Result<Vec<Contr
 #[cfg(test)]
 mod tests {
     use super::limit_text;
+
+    #[test]
+    fn control_type_matching_is_explicit_and_localized() {
+        assert!(control_type_matches("button", "Button"));
+        assert!(control_type_matches("button", "按钮"));
+        assert!(control_type_matches("edit", "Edit"));
+        assert!(control_type_matches("edit", "编辑"));
+        assert!(control_type_matches("checkbox", "Check Box"));
+        assert!(control_type_matches("checkbox", "复选框"));
+        assert!(control_type_matches("menuitem", "Menu Item"));
+        assert!(control_type_matches("hyperlink", "Hyperlink"));
+        assert!(!control_type_matches("button", "Edit"));
+        assert!(!control_type_matches("checkbox", "Text"));
+    }
 
     #[test]
     fn control_query_is_trimmed_and_length_bounded() {
