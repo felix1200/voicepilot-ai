@@ -607,6 +607,17 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 enigo.text(recipient).map_err(|e| format!("无法输入微信联系人：{e}"))?;
                 enigo.key(Key::Return, Direction::Click).map_err(|e| e.to_string())?;
                 thread::sleep(Duration::from_millis(900));
+                if send_requested {
+                    let process_id = window_inspection::foreground_process_id()
+                        .ok_or_else(|| "无法确认微信当前活动窗口，因此没有发送消息。".to_string())?;
+                    let matches = ui_automation::find_named_controls(process_id, recipient.to_string())?;
+                    let exact_matches = matches.iter()
+                        .filter(|control| control.name.trim().eq_ignore_ascii_case(recipient))
+                        .count();
+                    if exact_matches != 1 {
+                        return Err(format!("无法在微信当前窗口中唯一确认联系人“{recipient}”（找到 {exact_matches} 个精确匹配项），因此没有发送消息。"));
+                    }
+                }
                 enigo.text(message).map_err(|e| format!("无法输入微信消息：{e}"))?;
                 if send_requested {
                     let process_id = window_inspection::foreground_process_id()
