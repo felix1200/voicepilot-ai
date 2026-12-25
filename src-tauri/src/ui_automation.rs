@@ -21,6 +21,14 @@ pub struct DesktopControlContext {
     pub visible_controls: Vec<ControlSummary>,
 }
 
+fn normalize_control_query(query: &str) -> Result<String, String> {
+    let normalized = query.trim();
+    if normalized.is_empty() || normalized.chars().count() > 80 {
+        return Err("请提供 1 到 80 个字符的控件名称。".into());
+    }
+    Ok(normalized.to_string())
+}
+
 fn limit_text(value: String, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
 }
@@ -127,10 +135,7 @@ pub fn find_named_controls(process_id: u32, query: String) -> Result<Vec<Control
     if process_id == 0 {
         return Err("无法确认当前活动应用的进程。".into());
     }
-    let query = query.trim().to_string();
-    if query.is_empty() || query.chars().count() > 80 {
-        return Err("请提供 1 到 80 个字符的控件名称。".into());
-    }
+    let query = normalize_control_query(&query)?;
     std::thread::spawn(move || find_named_controls_on_com_thread(process_id, query))
         .join()
         .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
@@ -144,6 +149,13 @@ pub fn find_named_controls(_process_id: u32, _query: String) -> Result<Vec<Contr
 #[cfg(test)]
 mod tests {
     use super::limit_text;
+
+    #[test]
+    fn control_query_is_trimmed_and_length_bounded() {
+        assert_eq!(super::normalize_control_query("  保存  ").unwrap(), "保存");
+        assert!(super::normalize_control_query("").is_err());
+        assert!(super::normalize_control_query(&"x".repeat(81)).is_err());
+    }
 
     #[test]
     fn focused_control_text_is_bounded_without_splitting_unicode() {

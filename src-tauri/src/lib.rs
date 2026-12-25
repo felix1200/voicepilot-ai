@@ -228,14 +228,22 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
         use enigo::{Direction, Enigo, Key, Keyboard, Settings};
         use std::{thread, time::Duration};
 
-        if lower.contains("查找控件") || lower.contains("查找按钮") || lower.contains("找按钮") {
-            let query = ["查找控件", "查找按钮", "找按钮"]
+        if (lower.contains("查找") && (lower.contains("控件") || lower.contains("按钮")))
+            || lower.contains("找一下") || lower.contains("找按钮")
+        {
+            let query = ["查找控件", "查找按钮", "找按钮", "找一下", "查找"]
                 .iter()
                 .find_map(|marker| spoken.find(marker).map(|index| spoken[index + marker.len()..].trim()))
                 .unwrap_or("")
                 .trim_matches(|character: char| character == '：' || character == ':' || character == ' ' || character == '，' || character == ',');
+            let query = query
+                .strip_prefix("名称为")
+                .or_else(|| query.strip_prefix("名字叫"))
+                .unwrap_or(query)
+                .trim();
+            let query = query.strip_suffix("按钮").or_else(|| query.strip_suffix("控件")).unwrap_or(query).trim();
             if query.is_empty() {
-                return Err("请说出要查找的控件名称，例如：查找按钮 保存。".into());
+                return Err("请说出要查找的控件名称，例如：查找保存按钮。".into());
             }
             let process_id = window_inspection::foreground_process_id()
                 .ok_or_else(|| "无法确认当前活动窗口，请先切换到要查找的应用。".to_string())?;
