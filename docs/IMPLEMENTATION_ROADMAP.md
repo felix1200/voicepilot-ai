@@ -81,15 +81,15 @@
 - [ ] Add browser DOM/accessibility integration and Excel application APIs.
 - [ ] Add recovery, cancellation, and action-specific confirmation flows.
 
-## Phase 8 — High-accuracy voice input (Baidu first, free-only cloud fallback)
+## Phase 8 — High-accuracy voice input (Tencent Cloud ASR, free-only)
 
 - [x] Record provider-neutral, quality-first and free-only product decision.
 - [ ] Build a repeatable Chinese ASR benchmark set and scoring harness.
 - [x] Add explicit-session browser audio capture and conversion to 16 kHz mono PCM16 WAV.
 - [x] Add native WAV format/size/duration validation with unit tests.
-- [x] Select Baidu AI Speech as the initial mainland-China cloud ASR provider based on public product documentation and suitability for short voice commands / real-time speech.
+- [x] Select Tencent Cloud real-time ASR as the initial mainland-China cloud provider based on its established voice-input deployments, real-time streaming support, and a clearly advertised zero-cost new-user trial.
 - [x] Skip a three-vendor benchmark to reduce selection and implementation time; keep the provider boundary replaceable.
-- [ ] Add Baidu native ASR adapter; keep provider credentials out of the web UI and client bundle.
+- [ ] Add Tencent Cloud real-time ASR adapter; keep provider credentials out of the web UI and client bundle.
 - [ ] Store provider credentials in Windows Credential Manager (never plaintext config or source code).
 - [ ] Add explicit cloud-recognition indicator and session-scoped microphone capture.
 - [ ] Enforce free-only quota caps and fail closed before any potentially billable request.
