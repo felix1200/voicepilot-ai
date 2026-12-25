@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { desktopInvoke, getPlatformKind } from "./services/platform";
 import { createWorker } from "tesseract.js";
+import { recordSpeechWav } from "./services/speechAudio";
 
 type Tab = "assistant" | "history";
 type RuntimeStatus = {
@@ -72,12 +73,41 @@ export default function App() {
   const [voiceExecuting, setVoiceExecuting] = useState(false);
   const [voiceLanguage, setVoiceLanguage] = useState<"en-US" | "zh-CN">("zh-CN");
   const [voiceSessionActive, setVoiceSessionActive] = useState(false);
+  const [tencentSecretId, setTencentSecretId] = useState("");
+  const [tencentSecretKey, setTencentSecretKey] = useState("");
+  const [savingTencentCredentials, setSavingTencentCredentials] = useState(false);
+  const [testingTencentAsr, setTestingTencentAsr] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const voiceSessionRef = useRef(false);
   const voiceExecutingRef = useRef(false);
   const restartTimerRef = useRef<number | null>(null);
   const voiceCommandQueueRef = useRef<string[]>([]);
   const voiceQueueRunningRef = useRef(false);
+
+  async function saveTencentAsrCredentials() {
+    if (!tencentSecretId.trim() || !tencentSecretKey.trim() || savingTencentCredentials) return;
+    setSavingTencentCredentials(true);
+    try {
+      const message = await desktopInvoke<string>("save_tencent_asr_credentials", { secretId: tencentSecretId.trim(), secretKey: tencentSecretKey.trim() });
+      setTencentSecretId("");
+      setTencentSecretKey("");
+      setNotice(message);
+    } catch (error) { setNotice("腾讯云密钥保存失败：" + String(error)); }
+    finally { setSavingTencentCredentials(false); }
+  }
+
+  async function testTencentAsr() {
+    if (testingTencentAsr || getPlatformKind() !== "desktop") return;
+    setTestingTencentAsr(true);
+    setNotice("请在接下来的 5 秒内说一句中文指令。音频只用于本次识别，不会保存。");
+    try {
+      const clip = await recordSpeechWav({ maxDurationMs: 5000 });
+      const transcript = await desktopInvoke<string>("recognize_speech_wav", { audioBase64: clip.audioBase64 });
+      setTask(transcript);
+      setNotice("腾讯云识别结果：" + transcript);
+    } catch (error) { setNotice("腾讯云语音识别测试失败：" + String(error)); }
+    finally { setTestingTencentAsr(false); }
+  }
 
   async function refreshHistory() {
     try {
@@ -429,6 +459,15 @@ export default function App() {
               <footer><small>输入任务，或点击右侧按钮开始说话</small><div><select aria-label="Voice input language" value={voiceLanguage} onChange={e => setVoiceLanguage(e.target.value as typeof voiceLanguage)} disabled={voiceSessionActive}><option value="en-US">Voice · English</option><option value="zh-CN">语音 · 中文</option></select><button className={listening ? "voice listening" : "voice"} onClick={toggleVoiceInput} aria-pressed={listening}>{voiceSessionActive ? "停止语音助手" : voiceExecuting ? "正在处理…" : "🎙 开始语音助手"}</button><button className="save-task" disabled={!task.trim() || saving || planning} onClick={() => void submit()}>{saving ? "正在保存…" : "保存记录"}</button><button className="send" disabled={!task.trim() || saving || planning} onClick={() => void createPlan()}>{planning ? "正在理解…" : "理解任务　↗"}</button></div></footer>
             </div>
             <p className="voice-privacy">启动语音助手后可连续说话，无需每次重新点击。识别能力取决于 Windows WebView 的语音服务支持；发送、提交、删除和保存等操作按你明确说出的指令执行。</p>
+            <details className="advanced-tools">
+              <summary>腾讯云语音识别设置（可选）</summary>
+              <p>密钥只保存到 Windows 凭据管理器，不会写入网页、日志或 GitHub。请先在腾讯云控制台开通语音识别，并关闭后付费。</p>
+              <label>SecretId<input type="password" autoComplete="off" value={tencentSecretId} onChange={e => setTencentSecretId(e.target.value)} placeholder="输入腾讯云 SecretId" /></label>
+              <label>SecretKey<input type="password" autoComplete="new-password" value={tencentSecretKey} onChange={e => setTencentSecretKey(e.target.value)} placeholder="输入腾讯云 SecretKey" /></label>
+              <button className="send" disabled={!tencentSecretId.trim() || !tencentSecretKey.trim() || savingTencentCredentials} onClick={() => void saveTencentAsrCredentials()}>{savingTencentCredentials ? "正在安全保存…" : "安全保存腾讯云密钥"}</button>
+              <button className="voice" disabled={testingTencentAsr} onClick={() => void testTencentAsr()}>{testingTencentAsr ? "正在录音或识别…" : "测试腾讯云中文识别（录音 5 秒）"}</button>
+              <small>测试录音最长 5 秒；本地 30 天累计上限为 4 小时，预留免费额度余量。实际免费额度以腾讯云控制台为准。</small>
+            </details>
             {notice && <p className="notice" role="status">{notice}</p>}
             {plan && <section className="plan-panel" aria-live="polite"><div className="plan-heading"><div><small>任务建议</small><h2>{plan.summary}</h2></div><span>供你确认</span></div><ol>{plan.steps.map((step, index) => <li key={index}><b>{step.title}</b><p>{step.detail}</p></li>)}</ol><p className="plan-safety">这是操作建议，目前尚未执行电脑操作。</p></section>}
             <details className="advanced-tools">
