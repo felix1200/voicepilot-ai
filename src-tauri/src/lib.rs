@@ -403,6 +403,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             .unwrap_or("");
         if !text.is_empty() && app.0 == "notepad.exe" {
             thread::sleep(Duration::from_millis(800));
+            wait_for_foreground_process(&["notepad.exe"], "记事本")?;
             enigo.text(text).map_err(|e| format!("无法输入文本：{e}"))?;
         }
         Ok(format!("已打开{}。", app.1))
