@@ -322,3 +322,14 @@ The first pointer-control increment adds bounded relative mouse movement command
 This increment deliberately does not perform blind mouse clicks. Clicking arbitrary screen coordinates can activate destructive or high-risk controls. Semantic target identification, visible-screen observation, safe click classification, and confirmation boundaries must be implemented before general voice clicking is enabled.
 
 Status: code committed; Windows compilation and real-device behavior are not yet verified. The next acceptance step is to test pointer movement direction, movement distance, scroll direction, and interaction with different DPI/scaling and multi-monitor layouts on Windows 10/11. Do not describe this milestone as a tested release until those checks pass.
+
+## 12.4 Explicit voice mouse clicks — 2026-12-24
+
+Added explicit pointer click commands at the current pointer location:
+- “鼠标左键单击” performs one left click.
+- “鼠标右键点击” performs one right click.
+- “鼠标双击” performs two left clicks with a short interval.
+
+The user must first position the pointer using voice movement commands. Bare “点击” is intentionally not accepted, and this increment does not infer screen coordinates or click a named screen element. This avoids accidental clicks on destructive controls. Semantic screen-target recognition and risk classification remain required for natural-language commands such as “click the Save button”.
+
+Status: code and unit tests committed; not yet Windows-compiled or hardware-tested. Acceptance must cover click count, button direction, focus changes, and accidental activation safeguards.
