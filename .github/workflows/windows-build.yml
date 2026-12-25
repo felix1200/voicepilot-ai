@@ -4,12 +4,22 @@ concurrency:
   group: voicepilot-windows-${{ github.ref }}
   cancel-in-progress: true
 
-# Save cloud runner time: build on demand or when a release tag is pushed.
-# Ordinary commits to main do not start a Windows cloud build.
+# The repository is public, so standard GitHub-hosted Actions runners are free.
+# Build on relevant main-branch changes, release tags, or manual dispatch.
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
+    paths:
+      - "src/**"
+      - "src-tauri/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig*.json"
+      - "vite.config.*"
+      - ".github/workflows/windows-build.yml"
   workflow_dispatch:
 
 jobs:
