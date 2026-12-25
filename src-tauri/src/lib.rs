@@ -232,11 +232,11 @@ fn pointer_move_delta(spoken: &str) -> Option<(i32, i32)> {
 
 fn pointer_click_action(spoken: &str) -> Option<(&'static str, u8)> {
     let text = spoken.to_lowercase();
-    if text.contains("鼠标") && (text.contains("双击") || text.contains("双击一下")) {
+    if text.contains("双击") && (text.contains("鼠标") || text.contains("左键") || text.contains("屏幕")) {
         Some(("left", 2))
-    } else if text.contains("鼠标") && (text.contains("右键") || text.contains("右键单击")) {
+    } else if text.contains("右键") && (text.contains("鼠标") || text.contains("点击") || text.contains("单击")) {
         Some(("right", 1))
-    } else if text.contains("鼠标") && (text.contains("左键") || text.contains("单击") || text.contains("点击")) {
+    } else if text.contains("左键") && (text.contains("鼠标") || text.contains("点击") || text.contains("单击")) {
         Some(("left", 1))
     } else {
         None
@@ -889,6 +889,8 @@ mod tests {
         assert_eq!(pointer_click_action("鼠标左键单击"), Some(("left", 1)));
         assert_eq!(pointer_click_action("鼠标右键点击"), Some(("right", 1)));
         assert_eq!(pointer_click_action("鼠标双击"), Some(("left", 2)));
+        assert_eq!(pointer_click_action("左键单击"), Some(("left", 1)));
+        assert_eq!(pointer_click_action("右键点击"), Some(("right", 1)));
         assert_eq!(pointer_click_action("打开浏览器"), None);
         assert_eq!(pointer_click_action("点击"), None);
     }
