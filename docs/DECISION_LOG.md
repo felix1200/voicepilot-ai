@@ -47,3 +47,25 @@ Latest successful run at the time of this entry:
 - Expires: 2027-01-07T01:55:45Z
 
 CI success confirms frontend build, Rust tests, Windows installer packaging and artifact upload. It does not replace clean-machine Windows manual verification.
+
+## 2026-12-25 — Speech recognition quality and free-only cloud fallback
+
+**Decision:** Speech recognition quality takes priority over insisting on offline-only recognition. Keep a local/browser recognizer where it performs well, and add a provider-neutral adapter for mainland-China cloud ASR when recognition quality or runtime compatibility requires it.
+
+**Provider selection:** Do not choose a vendor by reputation or free quota alone. Benchmark Tencent Cloud ASR, Baidu AI Speech and Alibaba Cloud Intelligent Speech on the same recorded Chinese test set. Include standard Mandarin, regional accents, fast speech, background noise, English product/app names, mixed Chinese-English, and natural multi-step desktop commands. Select the best measured result; keep other providers replaceable.
+
+**Free-only hard gate:**
+- Cloud ASR must use free trial/free monthly resources only.
+- Do not enable postpaid billing, auto top-up, paid packages or automatic paid fallback.
+- When a provider's free quota is exhausted or its account could incur charges, stop cloud requests and clearly fall back to an available local recognizer or ask the user to retry later.
+- Quota status must be checked before calls where the provider exposes it; otherwise configure a conservative local usage cap and fail closed.
+- Do not describe a one-time trial as a recurring monthly quota.
+
+**Privacy and security:**
+- Never continuously upload microphone audio in the background.
+- Only capture while the user has explicitly started a voice session; stop capture immediately when the user stops the session.
+- Clearly indicate when audio is sent to a cloud ASR provider and disclose the provider in settings.
+- API secrets must stay out of the frontend bundle, logs and repository; store credentials using the Windows OS credential store.
+- Cloud ASR returns text only. Task understanding, policy checks, desktop actions and post-action verification remain inside VoicePilot.
+
+**Current implementation status:** Existing voice input uses browser/WebView SpeechRecognition with automatic restart. Cloud ASR is not yet integrated or benchmarked. Tencent documents 5 hours/month for real-time recognition and says postpaid is disabled by default; Baidu documents free test resources with a one-time allocation model. Actual account eligibility and quota must be checked in the provider console before enabling either service.
