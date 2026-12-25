@@ -281,7 +281,7 @@ pub fn find_named_controls(_process_id: u32, _query: String) -> Result<Vec<Contr
 
 #[cfg(test)]
 mod tests {
-    use super::limit_text;
+    use super::{control_type_matches, limit_text};
 
     #[test]
     fn control_type_matching_is_explicit_and_localized() {
