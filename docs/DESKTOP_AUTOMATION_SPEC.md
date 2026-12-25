@@ -308,3 +308,17 @@ Implementation has started with common, high-frequency operations ahead of deepe
 - Enter dictated text only when Windows UI Automation confirms that an enabled, non-password text control currently owns keyboard focus. The text is not submitted or sent automatically.
 
 These are command-path implementations, not yet a Windows-tested release. The next validation pass must check app aliases on a clean Windows machine, foreground switching and window-state verification, Chinese/English text-control labels, and keyboard shortcut behavior. If focus cannot be verified, generic text entry stops without typing.
+
+## 12.3 Voice-first hands-free milestone — 2026-12-24
+
+Product priority is explicitly hands-free Windows use: the user should be able to operate the computer from a comfortable seated position without reaching for the mouse or keyboard. Feature work must stay centered on speech input, pointer control, keyboard control, screen understanding, and verified multi-step task completion.
+
+The first pointer-control increment adds bounded relative mouse movement commands:
+- “鼠标向左移动” / “鼠标向右移动”
+- “鼠标向上移动” / “鼠标向下移动”
+- Adding “一点” or “小幅” uses a smaller movement step.
+- “鼠标滚轮向上滚动” / “鼠标滚轮向下滚动” scrolls the active pointer context.
+
+This increment deliberately does not perform blind mouse clicks. Clicking arbitrary screen coordinates can activate destructive or high-risk controls. Semantic target identification, visible-screen observation, safe click classification, and confirmation boundaries must be implemented before general voice clicking is enabled.
+
+Status: code committed; Windows compilation and real-device behavior are not yet verified. The next acceptance step is to test pointer movement direction, movement distance, scroll direction, and interaction with different DPI/scaling and multi-monitor layouts on Windows 10/11. Do not describe this milestone as a tested release until those checks pass.
