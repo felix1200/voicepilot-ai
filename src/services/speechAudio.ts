@@ -71,9 +71,16 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 /** Capture one user-requested clip. Microphone tracks are always stopped before resolving. */
-export async function recordSpeechWav(options: { maxDurationMs?: number; signal?: AbortSignal } = {}): Promise<SpeechWav> {
+export async function recordSpeechWav(options: {
+  maxDurationMs?: number;
+  silenceTimeoutMs?: number;
+  noSpeechTimeoutMs?: number;
+  signal?: AbortSignal;
+} = {}): Promise<SpeechWav> {
   const maxDurationMs = options.maxDurationMs ?? MAX_RECORDING_MS;
   const signal = options.signal;
+  const silenceTimeoutMs = options.silenceTimeoutMs ?? 1000;
+  const noSpeechTimeoutMs = options.noSpeechTimeoutMs ?? 5000;
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error("当前系统不支持麦克风录音。");
   }
@@ -88,7 +95,19 @@ export async function recordSpeechWav(options: { maxDurationMs?: number; signal?
   });
 
   let audioContext: AudioContext | null = null;
+  let monitorTimer = 0;
+  let stopTimer = 0;
+  let onAbort: (() => void) | undefined;
   try {
+    audioContext = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
+    const source = audioContext.createMediaStreamSource(stream);
+    const analyser = audioContext.createAnalyser();
+    analyser.fftSize = 1024;
+    source.connect(analyser);
+    const samples = new Uint8Array(analyser.fftSize);
+    const startedAt = performance.now();
+    let lastVoiceAt = startedAt;
+    let hasSpeech = false;
     const recorder = new MediaRecorder(stream);
     const chunks: BlobPart[] = [];
     const recorded = new Promise<Blob>((resolve, reject) => {
@@ -100,20 +119,38 @@ export async function recordSpeechWav(options: { maxDurationMs?: number; signal?
     recorder.start(250);
     let stopTimer = 0;
     let onAbort: (() => void) | undefined;
-    const stopRequested = new Promise<void>(resolve => {
-      stopTimer = window.setTimeout(resolve, maxDurationMs);
-      onAbort = resolve;
+    const stopReason = await new Promise<"max" | "silence" | "no-speech" | "abort">(resolve => {
+      stopTimer = window.setTimeout(() => resolve("max"), maxDurationMs);
+      onAbort = () => resolve("abort");
       signal?.addEventListener("abort", onAbort, { once: true });
+      monitorTimer = window.setInterval(() => {
+        analyser.getByteTimeDomainData(samples);
+        let energy = 0;
+        for (let i = 0; i < samples.length; i += 1) {
+          const normalized = (samples[i] - 128) / 128;
+          energy += normalized * normalized;
+        }
+        const rms = Math.sqrt(energy / samples.length);
+        const now = performance.now();
+        if (rms >= 0.025) {
+          hasSpeech = true;
+          lastVoiceAt = now;
+        } else if (!hasSpeech && now - startedAt >= noSpeechTimeoutMs) {
+          resolve("no-speech");
+        } else if (hasSpeech && now - lastVoiceAt >= silenceTimeoutMs && now - startedAt >= 1000) {
+          resolve("silence");
+        }
+      }, 100);
     });
-    await stopRequested;
     window.clearTimeout(stopTimer);
+    window.clearInterval(monitorTimer);
     if (onAbort) signal?.removeEventListener("abort", onAbort);
     if (recorder.state !== "inactive") recorder.stop();
-    if (signal?.aborted) throw new Error("录音已取消。");
+    if (stopReason === "abort" || signal?.aborted) throw new Error("录音已取消。");
+    if (stopReason === "no-speech") throw new Error("暂时没有听到语音，请再说一次。");
     const blob = await recorded;
     if (blob.size === 0) throw new Error("没有录到有效语音，请重试。");
 
-    audioContext = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
     const decoded = await audioContext.decodeAudioData(await blob.arrayBuffer());
     const mono = new Float32Array(decoded.length);
     for (let channel = 0; channel < decoded.numberOfChannels; channel += 1) {
@@ -132,6 +169,9 @@ export async function recordSpeechWav(options: { maxDurationMs?: number; signal?
       audioBase64: toBase64(wav),
     };
   } finally {
+    window.clearTimeout(stopTimer);
+    window.clearInterval(monitorTimer);
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
     stream.getTracks().forEach(track => track.stop());
     if (audioContext && audioContext.state !== "closed") await audioContext.close();
   }
