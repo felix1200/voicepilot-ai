@@ -46,7 +46,7 @@ pub struct AgentExecutionResult {
 fn has_positive_intent(task: &str, terms: &[&str]) -> bool {
     terms.iter().any(|term| {
         task.match_indices(term).any(|(index, _)| {
-            let prefix = task[..index].chars().rev().take(10).collect::<String>();
+            let prefix = task[..index].chars().rev().take(12).collect::<String>().chars().rev().collect::<String>();
             !["不要", "别", "不需要", "不必", "勿", "do not", "don't", "never", "not "]
                 .iter().any(|negation| prefix.contains(negation))
         })
