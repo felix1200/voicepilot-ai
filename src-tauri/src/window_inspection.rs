@@ -19,7 +19,6 @@ fn process_name_from_path(path: &str) -> String {
 
 #[cfg(target_os = "windows")]
 fn process_name(process_id: u32) -> String {
-    use std::ptr;
     use winapi::shared::minwindef::DWORD;
     use winapi::um::handleapi::CloseHandle;
     use winapi::um::processthreadsapi::{OpenProcess, QueryFullProcessImageNameW};
@@ -102,6 +101,13 @@ pub fn list_visible_windows() -> Vec<WindowSummary> {
 #[cfg(not(target_os = "windows"))]
 pub fn list_visible_windows() -> Vec<WindowSummary> {
     Vec::new()
+}
+
+pub fn foreground_process_name() -> Option<String> {
+    list_visible_windows()
+        .into_iter()
+        .find(|window| window.is_foreground)
+        .map(|window| window.process_name.to_ascii_lowercase())
 }
 
 #[cfg(test)]

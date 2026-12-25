@@ -197,6 +197,22 @@ fn evaluate_action_proposal(proposal: ActionProposal) -> Result<PolicyDecision, 
 
 
 
+fn is_supported_browser_process(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" |
+        "opera.exe" | "vivaldi.exe" | "arc.exe"
+    )
+}
+
+fn ensure_browser_foreground() -> Result<(), String> {
+    match window_inspection::foreground_process_name() {
+        Some(name) if is_supported_browser_process(&name) => Ok(()),
+        Some(name) => Err(format!("为避免误操作，VoicePilot 检测到当前活动窗口不是支持的浏览器（{name}）。请先切换到浏览器，再重试。")),
+        None => Err("VoicePilot 暂时无法确认当前活动窗口。为避免误操作，本次浏览器快捷键操作已取消。".into()),
+    }
+}
+
 /// Voice-first actions for the three priority workflows. Never executes shell commands.
 #[tauri::command]
 fn execute_voice_command(transcript: String) -> Result<String, String> {
@@ -247,34 +263,41 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             || lower.contains("搜索") || lower.contains("打开网址")
         {
             if lower.contains("新建标签") || lower.contains("新标签") {
+                ensure_browser_foreground()?;
                 shortcut(&mut enigo, Key::T)?;
                 return Ok("已新建浏览器标签页。".into());
             }
             if lower.contains("关闭标签") {
+                ensure_browser_foreground()?;
                 shortcut(&mut enigo, Key::W)?;
                 return Ok("已关闭当前标签页。".into());
             }
             if lower.contains("下一个标签") || lower.contains("切换标签") {
+                ensure_browser_foreground()?;
                 enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
                 enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string())?;
                 enigo.key(Key::Control, Direction::Release).map_err(|e| e.to_string())?;
                 return Ok("已切换到下一个标签页。".into());
             }
             if lower.contains("向下滚动") || lower.contains("往下翻") {
+                ensure_browser_foreground()?;
                 enigo.key(Key::PageDown, Direction::Click).map_err(|e| e.to_string())?;
                 return Ok("网页已向下滚动。".into());
             }
             if lower.contains("向上滚动") || lower.contains("往上翻") {
+                ensure_browser_foreground()?;
                 enigo.key(Key::PageUp, Direction::Click).map_err(|e| e.to_string())?;
                 return Ok("网页已向上滚动。".into());
             }
             if lower.contains("返回上一页") || lower.contains("浏览器后退") {
+                ensure_browser_foreground()?;
                 enigo.key(Key::Alt, Direction::Press).map_err(|e| e.to_string())?;
                 enigo.key(Key::LeftArrow, Direction::Click).map_err(|e| e.to_string())?;
                 enigo.key(Key::Alt, Direction::Release).map_err(|e| e.to_string())?;
                 return Ok("已返回上一页。".into());
             }
             if lower.contains("刷新网页") || lower.contains("刷新页面") {
+                ensure_browser_foreground()?;
                 enigo.key(Key::F5, Direction::Click).map_err(|e| e.to_string())?;
                 return Ok("已刷新网页。".into());
             }
@@ -596,6 +619,15 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_process_allowlist_is_case_insensitive_and_restrictive() {
+        assert!(is_supported_browser_process("chrome.exe"));
+        assert!(is_supported_browser_process("MSEDGE.EXE"));
+        assert!(is_supported_browser_process("firefox.exe"));
+        assert!(!is_supported_browser_process("notepad.exe"));
+        assert!(!is_supported_browser_process("微信.exe"));
+    }
 
     #[test]
     fn public_website_url_policy_blocks_unsafe_targets() {
