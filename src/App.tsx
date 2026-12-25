@@ -38,6 +38,10 @@ function localDownloadLabel(status: LocalInstallStatus): string {
 }
 type Activity = { id: string; task: string; createdAt: number; status: "saved-local" };
 type TaskPlan = { summary: string; steps: { title: string; detail: string }[] };
+type AgentExecutionResult = { summary: string; completedActions: number; outcomes: { actionType: string; message: string; verified: boolean }[]; message: string };
+function shouldUseDesktopAgent(transcript: string): boolean {
+  return /然后|接着|随后|依次|先.{1,40}(?:再|然后)|帮我完成|帮我处理|从.{1,30}复制到|把.{1,30}(?:填入|录入|复制到)/.test(transcript);
+}
 type SpeechResultLike = { transcript: string };
 type SpeechEventLike = { resultIndex: number; results: ArrayLike<ArrayLike<SpeechResultLike>> };
 type SpeechErrorLike = { error: string };
@@ -202,10 +206,16 @@ export default function App() {
     try {
       // A command already handed to Windows cannot always be interrupted mid-action.
       // The session token prevents stale results and queued commands from continuing afterward.
-      const result = await desktopInvoke<string>("execute_voice_command", { transcript });
+      const useAgent = shouldUseDesktopAgent(transcript);
+      const result = useAgent
+        ? await desktopInvoke<AgentExecutionResult>("execute_agent_task", { task: transcript })
+        : await desktopInvoke<string>("execute_voice_command", { transcript });
       if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) return;
-      setNotice(result);
-      await speakVoiceFeedback(result);
+      const feedback = typeof result === "string"
+        ? result
+        : `${result.message} ${result.outcomes.map((item) => item.message).join("；")}`;
+      setNotice(feedback);
+      await speakVoiceFeedback(feedback);
     } catch (error) {
       if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) return;
       const message = String(error);
@@ -244,6 +254,9 @@ export default function App() {
     voiceSessionIdRef.current += 1;
     voiceCommandQueueRef.current = [];
     voiceSessionRef.current = false;
+    if (voiceExecutingRef.current && getPlatformKind() === "desktop") {
+      void desktopInvoke<boolean>("cancel_agent_task").catch(() => false);
+    }
     setVoiceSessionActive(false);
     if (restartTimerRef.current !== null) {
       window.clearTimeout(restartTimerRef.current);
