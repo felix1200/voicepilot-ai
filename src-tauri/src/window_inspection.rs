@@ -129,3 +129,86 @@ mod tests {
         assert_eq!(process_name_from_path("notepad.exe"), "notepad.exe");
     }
 }
+
+
+/// Changes the state of the current foreground window, or a uniquely matched visible window.
+#[cfg(target_os = "windows")]
+pub fn manage_window(action: &str, target: Option<&str>) -> Result<String, String> {
+    use winapi::shared::minwindef::{BOOL, LPARAM};
+    use winapi::shared::windef::HWND;
+    use winapi::um::winuser::{
+        EnumWindows, GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW,
+        GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow, ShowWindow,
+        IsIconic, IsZoomed, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+    };
+
+    let command = match action {
+        "maximize" => SW_MAXIMIZE,
+        "minimize" => SW_MINIMIZE,
+        "restore" => SW_RESTORE,
+        _ => return Err("不支持的窗口操作。".into()),
+    };
+
+    struct MatchCollector {
+        query: String,
+        matches: Vec<(HWND, String, String)>,
+    }
+
+    unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> BOOL {
+        let collector = &mut *(data as *mut MatchCollector);
+        if IsWindowVisible(hwnd) == 0 { return 1; }
+        let length = GetWindowTextLengthW(hwnd);
+        if length <= 0 { return 1; }
+        let mut buffer = vec![0u16; length as usize + 1];
+        let copied = GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32);
+        if copied <= 0 { return 1; }
+        let title = String::from_utf16_lossy(&buffer[..copied as usize]).trim().to_string();
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let process = process_name(pid);
+        let haystack = format!("{} {}", title, process).to_lowercase();
+        if haystack.contains(&collector.query) {
+            collector.matches.push((hwnd, title, process));
+        }
+        1
+    }
+
+    let hwnd = if let Some(name) = target.map(str::trim).filter(|value| !value.is_empty()) {
+        let mut collector = MatchCollector { query: name.to_lowercase(), matches: Vec::new() };
+        unsafe { EnumWindows(Some(collect), &mut collector as *mut MatchCollector as LPARAM); }
+        match collector.matches.len() {
+            0 => return Err(format!("没有找到名称包含“{name}”的已打开窗口。")),
+            1 => collector.matches[0].0,
+            _ => return Err(format!("找到多个与“{name}”相关的窗口。请说出更完整的窗口名称。")),
+        }
+    } else {
+        unsafe { GetForegroundWindow() }
+    };
+
+    if hwnd.is_null() {
+        return Err("无法识别要操作的窗口。".into());
+    }
+    unsafe {
+        let _ = SetForegroundWindow(hwnd);
+        ShowWindow(hwnd, command);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(180));
+    let verified = unsafe {
+        match action {
+            "maximize" => IsZoomed(hwnd) != 0,
+            "minimize" => IsIconic(hwnd) != 0,
+            "restore" => IsIconic(hwnd) == 0,
+            _ => false,
+        }
+    };
+    if !verified {
+        return Err("Windows 已收到窗口操作请求，但无法确认窗口状态已改变。".into());
+    }
+    let label = match action { "maximize" => "最大化", "minimize" => "最小化", _ => "还原" };
+    Ok(format!("已将窗口{label}。"))
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn manage_window(_action: &str, _target: Option<&str>) -> Result<String, String> {
+    Err("窗口管理仅支持 Windows 桌面版。".into())
+}
