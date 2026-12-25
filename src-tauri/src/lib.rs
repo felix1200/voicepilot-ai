@@ -243,6 +243,20 @@ fn pointer_click_action(spoken: &str) -> Option<(&'static str, u8)> {
     }
 }
 
+fn spoken_safe_button_click_query(spoken: &str) -> Option<&str> {
+    let text = spoken.trim();
+    let markers = ["点击", "单击", "按下"];
+    let (index, marker) = markers.iter()
+        .find_map(|marker| text.find(marker).map(|index| (index, *marker)))?;
+    let query = text[index + marker.len()..].trim()
+        .trim_start_matches(|character: char| character == '：' || character == ':' || character == ' ' || character == '，' || character == ',');
+    let query = query.strip_suffix("按钮").unwrap_or(query).trim();
+    if query.is_empty() || query.chars().count() > 80 || query.contains("然后") || query.contains("再") {
+        return None;
+    }
+    Some(query)
+}
+
 fn is_supported_text_control_type(control_type: &str) -> bool {
     let kind = control_type.to_lowercase();
     kind.contains("edit") || kind.contains("编辑")
@@ -306,6 +320,13 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 .trim();
             let target = if candidate.is_empty() || candidate == "当前" { None } else { Some(candidate) };
             return window_inspection::manage_window(action, target);
+        }
+
+        if let Some(query) = spoken_safe_button_click_query(spoken) {
+            let process_id = window_inspection::foreground_process_id()
+                .ok_or_else(|| "无法确认当前活动窗口，请先切换到目标应用。".to_string())?;
+            ui_automation::click_confirmed_safe_button(process_id, query.to_string())?;
+            return Ok(format!("已点击当前应用中唯一匹配的低风险“{query}”按钮。系统已接受点击请求，但尚未验证后续页面状态。"));
         }
 
         if lower.contains("确认点击") {
@@ -883,6 +904,14 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn natural_button_click_requires_a_specific_target() {
+        assert_eq!(spoken_safe_button_click_query("点击搜索按钮"), Some("搜索"));
+        assert_eq!(spoken_safe_button_click_query("请单击 刷新"), Some("刷新"));
+        assert_eq!(spoken_safe_button_click_query("点击"), None);
+        assert_eq!(spoken_safe_button_click_query("点击搜索按钮然后删除文件"), None);
+    }
 
     #[test]
     fn voice_pointer_clicks_require_explicit_mouse_action() {
