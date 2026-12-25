@@ -135,7 +135,8 @@ fn click_named_control_on_com_thread(process_id: u32, query: String, expected_ty
         .map_err(|_| "没有找到名称完全匹配的控件。".to_string())?;
     let mut candidates = elements.into_iter().filter(|element| {
         let summary = summarize_element(element);
-        summary.is_enabled && !summary.is_offscreen
+        summary.name.trim().eq_ignore_ascii_case(&query)
+            && summary.is_enabled && !summary.is_offscreen
             && control_type_matches(&expected_type, &summary.control_type)
     });
     let target = candidates.next().ok_or_else(|| format!("没有找到可见、可用且类型为 {expected_type} 的同名控件。"))?;
