@@ -21,7 +21,8 @@ fn process_name_from_path(path: &str) -> String {
 fn process_name(process_id: u32) -> String {
     use winapi::shared::minwindef::DWORD;
     use winapi::um::handleapi::CloseHandle;
-    use winapi::um::processthreadsapi::{OpenProcess, QueryFullProcessImageNameW};
+    use winapi::um::processthreadsapi::OpenProcess;
+    use winapi::um::winbase::QueryFullProcessImageNameW;
     use winapi::um::winnt::PROCESS_QUERY_LIMITED_INFORMATION;
 
     unsafe {
