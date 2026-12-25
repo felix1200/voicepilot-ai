@@ -9,6 +9,7 @@ use uuid::Uuid;
 mod local_ai;
 mod local_runtime;
 mod window_inspection;
+mod ui_automation;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -226,6 +227,19 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
     {
         use enigo::{Direction, Enigo, Key, Keyboard, Settings};
         use std::{thread, time::Duration};
+
+        if lower.contains("当前焦点控件") || lower.contains("当前输入框") || lower.contains("光标在哪") {
+            let control = ui_automation::inspect_focused_control()?;
+            return Ok(format!(
+                "当前焦点控件：{}；类型：{}；所属进程 ID：{}；控件标识：{}；可用：{}；当前获得键盘焦点：{}。",
+                if control.name.is_empty() { "未命名控件" } else { &control.name },
+                if control.control_type.is_empty() { "未知" } else { &control.control_type },
+                control.process_id,
+                if control.automation_id.is_empty() { "无" } else { &control.automation_id },
+                if control.is_enabled { "是" } else { "否" },
+                if control.has_keyboard_focus { "是" } else { "否" }
+            ));
+        }
 
         if lower.contains("当前窗口") || lower.contains("当前打开的软件")
             || lower.contains("打开了哪些窗口") || lower.contains("看看窗口")
@@ -543,7 +557,13 @@ async fn plan_task(app: AppHandle, task: String, _model: Option<String>) -> Resu
     tauri::async_runtime::spawn_blocking(move || local_runtime::start_server(&root))
         .await
         .map_err(|e| format!("Local AI startup task failed: {e}"))??;
-    local_ai::LlamaCppProvider::new().generate_plan(task).await
+    let desktop_context = tauri::async_runtime::spawn_blocking(ui_automation::inspect_focused_control)
+        .await
+        .ok()
+        .and_then(|result| result.ok());
+    let context_json = desktop_context
+        .and_then(|context| serde_json::to_string(&context).ok());
+    local_ai::LlamaCppProvider::new().generate_plan(task, context_json).await
 }
 
 /// Sends a user-selected image only to the local Ollama vision endpoint.
