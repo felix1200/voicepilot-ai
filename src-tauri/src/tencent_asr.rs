@@ -3,7 +3,7 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use hmac::{Hmac, Mac};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE, HOST};
 use rusqlite::{params, Connection, TransactionBehavior};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
@@ -87,7 +87,7 @@ pub fn save_credentials(secret_id: String, secret_key: String) -> Result<String,
     let credentials = TencentCredentials { secret_id: secret_id.trim().into(), secret_key: secret_key.trim().into() };
     if credentials.secret_id.len() < 8 || credentials.secret_id.len() > 128
         || credentials.secret_key.len() < 8 || credentials.secret_key.len() > 128 {
-        return Err("请检查 AppID、SecretId 和 SecretKey 是否填写正确。".into());
+        return Err("请检查 SecretId 和 SecretKey 是否填写正确。".into());
     }
     store_credentials(&credentials)?;
     Ok("腾讯云密钥已安全保存到 Windows 凭据管理器。".into())
