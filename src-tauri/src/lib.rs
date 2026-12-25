@@ -245,16 +245,22 @@ fn pointer_click_action(spoken: &str) -> Option<(&'static str, u8)> {
 
 fn spoken_safe_button_click_query(spoken: &str) -> Option<&str> {
     let mut text = spoken.trim();
-    if let Some(rest) = text.strip_prefix("请") {
-        text = rest.trim_start();
+    for prefix in ["请帮我", "麻烦你", "帮我", "请"] {
+        if let Some(rest) = text.strip_prefix(prefix) {
+            text = rest.trim_start();
+            break;
+        }
     }
-    let marker = ["点击", "单击", "按下"]
+    let marker = ["点击一下", "点击", "单击", "点一下", "按一下", "按下", "点"]
         .iter()
         .find(|marker| text.starts_with(**marker))?;
     let query = text[marker.len()..].trim()
         .trim_start_matches(|character: char| character == '：' || character == ':' || character == ' ' || character == '，' || character == ',');
     let query = query.strip_suffix("按钮").unwrap_or(query).trim();
-    if query.is_empty() || query.chars().count() > 80 || query.contains("然后") || query.contains("再") {
+    if query.is_empty() || query.chars().count() > 80
+        || query.contains("然后") || query.contains("再")
+        || query.starts_with("不要") || query.starts_with("别")
+    {
         return None;
     }
     Some(query)
@@ -898,9 +904,13 @@ mod tests {
         assert_eq!(spoken_safe_button_click_query("点击搜索按钮"), Some("搜索"));
         assert_eq!(spoken_safe_button_click_query("请单击 刷新"), Some("刷新"));
         assert_eq!(spoken_safe_button_click_query("按下发送"), Some("发送"));
+        assert_eq!(spoken_safe_button_click_query("请帮我点击一下保存按钮"), Some("保存"));
+        assert_eq!(spoken_safe_button_click_query("帮我点一下删除"), Some("删除"));
+        assert_eq!(spoken_safe_button_click_query("麻烦你按一下提交按钮"), Some("提交"));
         assert_eq!(spoken_safe_button_click_query("点击"), None);
         assert_eq!(spoken_safe_button_click_query("确认点击搜索按钮"), None);
         assert_eq!(spoken_safe_button_click_query("不要点击搜索按钮"), None);
+        assert_eq!(spoken_safe_button_click_query("别点删除"), None);
         assert_eq!(spoken_safe_button_click_query("点击搜索按钮然后删除文件"), None);
     }
 
