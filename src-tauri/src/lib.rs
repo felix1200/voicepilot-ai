@@ -214,6 +214,12 @@ fn ensure_browser_foreground() -> Result<(), String> {
     }
 }
 
+fn is_supported_text_control_type(control_type: &str) -> bool {
+    let kind = control_type.to_lowercase();
+    kind.contains("edit") || kind.contains("编辑")
+        || kind.contains("document") || kind.contains("文档")
+}
+
 /// Voice-first actions for the three priority workflows. Never executes shell commands.
 #[tauri::command]
 fn execute_voice_command(transcript: String) -> Result<String, String> {
@@ -542,10 +548,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             }
             let context = ui_automation::inspect_focused_control()?;
             let focused = context.focused;
-            let kind = focused.control_type.to_lowercase();
-            // Avoid generic Text controls: they can be labels rather than editable fields.
-            let is_text_control = kind.contains("edit") || kind.contains("编辑")
-                || kind.contains("document") || kind.contains("文档");
+            let is_text_control = is_supported_text_control_type(&focused.control_type);
             if !focused.is_enabled || !focused.has_keyboard_focus || focused.is_password
                 || !is_text_control || focused.process_id == 0
                 || window_inspection::foreground_process_id() != Some(focused.process_id)
@@ -829,6 +832,17 @@ mod tests {
         assert!(is_supported_browser_process("firefox.exe"));
         assert!(!is_supported_browser_process("notepad.exe"));
         assert!(!is_supported_browser_process("微信.exe"));
+    }
+
+    #[test]
+    fn text_control_classifier_rejects_non_editable_text_labels() {
+        assert!(is_supported_text_control_type("Edit"));
+        assert!(is_supported_text_control_type("编辑"));
+        assert!(is_supported_text_control_type("Document"));
+        assert!(is_supported_text_control_type("文档"));
+        assert!(!is_supported_text_control_type("Text"));
+        assert!(!is_supported_text_control_type("文本"));
+        assert!(!is_supported_text_control_type("Button"));
     }
 
     #[test]
