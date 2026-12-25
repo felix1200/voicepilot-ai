@@ -44,11 +44,26 @@ pub struct AgentExecutionResult {
 }
 
 fn has_positive_intent(task: &str, terms: &[&str]) -> bool {
+    // Check the whole current clause, not an arbitrary 12-character window:
+    // a long modifier between a negation and the action must not turn a refusal
+    // into authorization. A later independent clause can still authorize its
+    // own action (for example, "不要删除，但保存文档").
+    const CLAUSE_BREAKS: &[char] = &['，', ',', '。', '.', '；', ';', '！', '!', '？', '?', '\\n'];
+    const CONTRAST_BREAKS: &[&str] = &["但是", "但", "不过", "而是", "but", "however"];
+    const NEGATIONS: &[&str] = &["不要", "别", "不需要", "不必", "勿", "do not", "don't", "never", "not "];
+
     terms.iter().any(|term| {
         task.match_indices(term).any(|(index, _)| {
-            let prefix = task[..index].chars().rev().take(12).collect::<String>().chars().rev().collect::<String>();
-            !["不要", "别", "不需要", "不必", "勿", "do not", "don't", "never", "not "]
-                .iter().any(|negation| prefix.contains(negation))
+            let prefix = &task[..index];
+            let clause_start = prefix.rfind(CLAUSE_BREAKS).map_or(0, |i| i + 1);
+            let mut clause = &prefix[clause_start..];
+            for contrast in CONTRAST_BREAKS {
+                if let Some(i) = clause.rfind(contrast) {
+                    clause = &clause[i + contrast.len()..];
+                }
+            }
+            let normalized = clause.to_ascii_lowercase();
+            !NEGATIONS.iter().any(|negation| normalized.contains(negation))
         })
     })
 }
@@ -272,7 +287,10 @@ mod tests {
         assert!(super::explicitly_authorized_sensitive_control("保存", "保存当前文档"));
         assert!(!super::explicitly_authorized_sensitive_control("删除", "整理一下这个文件夹"));
         assert!(!super::explicitly_authorized_sensitive_control("发送", "不要发送这条消息"));
+        assert!(!super::explicitly_authorized_sensitive_control("发送", "请不要在检查收件人和消息内容之后执行发送操作"));
         assert!(!super::explicitly_authorized_sensitive_control("delete", "do not delete the file"));
+        assert!(!super::explicitly_authorized_sensitive_control("delete", "please do not under any circumstances delete this file"));
+        assert!(super::explicitly_authorized_sensitive_control("保存", "不要删除文件，但保存当前文档"));
         assert!(super::explicitly_authorized_sensitive_control("打开设置", "打开设置"));
     }
 
