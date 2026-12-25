@@ -243,6 +243,25 @@ fn pointer_click_action(spoken: &str) -> Option<(&'static str, u8)> {
     }
 }
 
+fn spoken_control_click_target(spoken: &str) -> Option<(String, String)> {
+    let mut text = spoken.trim();
+    for prefix in ["请帮我", "麻烦你", "帮我", "请"] {
+        if let Some(rest) = text.strip_prefix(prefix) { text = rest.trim_start(); break; }
+    }
+    let marker = ["点击一下", "点击", "单击", "点一下", "按一下", "按下", "点"]
+        .iter().find(|marker| text.starts_with(**marker))?;
+    let mut query = text[marker.len()..].trim();
+    query = query.trim_start_matches(|c: char| c == '：' || c == ':' || c == ' ' || c == '，' || c == ',');
+    let kinds = [("输入框", "edit"), ("搜索框", "edit"), ("文本框", "edit"),
+        ("下拉框", "combobox"), ("下拉菜单", "combobox"), ("复选框", "checkbox"),
+        ("菜单项", "menuitem"), ("超链接", "hyperlink"), ("链接", "hyperlink"), ("按钮", "button")];
+    let (suffix, kind) = kinds.iter().find(|(suffix, _)| query.ends_with(*suffix))?;
+    query = query.strip_suffix(suffix)?.trim();
+    if query.is_empty() || query.chars().count() > 80 || query.contains("然后") || query.contains("再")
+        || query.starts_with("不要") || query.starts_with("别") { return None; }
+    Some((query.to_string(), (*kind).to_string()))
+}
+
 fn spoken_safe_button_click_query(spoken: &str) -> Option<&str> {
     let mut text = spoken.trim();
     for prefix in ["请帮我", "麻烦你", "帮我", "请"] {
@@ -331,11 +350,11 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             return window_inspection::manage_window(action, target);
         }
 
-        if let Some(query) = spoken_safe_button_click_query(spoken) {
+        if let Some((query, control_type)) = spoken_control_click_target(spoken) {
             let process_id = window_inspection::foreground_process_id()
                 .ok_or_else(|| "无法确认当前活动窗口，请先切换到目标应用。".to_string())?;
-            ui_automation::click_named_button(process_id, query.to_string())?;
-            return Ok(format!("已点击当前应用中唯一匹配的“{query}”按钮。系统已接受点击请求，但尚未验证后续页面状态。"));
+            ui_automation::click_named_control(process_id, query.clone(), control_type.clone())?;
+            return Ok(format!("已向当前应用中唯一匹配的“{query}”控件发送点击操作（类型：{control_type}）。后续页面状态尚未验证。"));
         }
 
         if (lower.contains("查找") && (lower.contains("控件") || lower.contains("按钮")))
@@ -901,17 +920,17 @@ mod tests {
 
     #[test]
     fn natural_button_click_requires_a_specific_target() {
-        assert_eq!(spoken_safe_button_click_query("点击搜索按钮"), Some("搜索"));
-        assert_eq!(spoken_safe_button_click_query("请单击 刷新"), Some("刷新"));
-        assert_eq!(spoken_safe_button_click_query("按下发送"), Some("发送"));
-        assert_eq!(spoken_safe_button_click_query("请帮我点击一下保存按钮"), Some("保存"));
-        assert_eq!(spoken_safe_button_click_query("帮我点一下删除"), Some("删除"));
-        assert_eq!(spoken_safe_button_click_query("麻烦你按一下提交按钮"), Some("提交"));
-        assert_eq!(spoken_safe_button_click_query("点击"), None);
-        assert_eq!(spoken_safe_button_click_query("确认点击搜索按钮"), None);
-        assert_eq!(spoken_safe_button_click_query("不要点击搜索按钮"), None);
-        assert_eq!(spoken_safe_button_click_query("别点删除"), None);
-        assert_eq!(spoken_safe_button_click_query("点击搜索按钮然后删除文件"), None);
+        assert_eq!(spoken_control_click_target("点击搜索按钮"), Some(("搜索".into(), "button".into())));
+        assert_eq!(spoken_control_click_target("请单击刷新按钮"), Some(("刷新".into(), "button".into())));
+        assert_eq!(spoken_control_click_target("请帮我点击一下保存按钮"), Some(("保存".into(), "button".into())));
+        assert_eq!(spoken_control_click_target("点击搜索框"), Some(("搜索".into(), "edit".into())));
+        assert_eq!(spoken_control_click_target("点击文件菜单项"), Some(("文件".into(), "menuitem".into())));
+        assert_eq!(spoken_control_click_target("点击同意复选框"), Some(("同意".into(), "checkbox".into())));
+        assert_eq!(spoken_control_click_target("点击"), None);
+        assert_eq!(spoken_control_click_target("确认点击搜索按钮"), None);
+        assert_eq!(spoken_control_click_target("不要点击搜索按钮"), None);
+        assert_eq!(spoken_control_click_target("别点删除按钮"), None);
+        assert_eq!(spoken_control_click_target("点击搜索按钮然后删除文件"), None);
     }
 
     #[test]
