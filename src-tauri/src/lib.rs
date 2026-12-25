@@ -289,10 +289,10 @@ fn spoken_control_click_target(spoken: &str) -> Option<(String, String)> {
     });
 
     let kinds = [
-        ("输入框", "edit"), ("搜索框", "edit"), ("文本框", "edit"),
         ("下拉框", "combobox"), ("下拉菜单", "combobox"),
         ("复选框", "checkbox"), ("菜单项", "menuitem"),
         ("超链接", "hyperlink"), ("链接", "hyperlink"), ("按钮", "button"),
+        ("框", "edit"),
     ];
     let (suffix, kind) = kinds.iter()
         .find(|(suffix, _)| remainder.ends_with(*suffix))?;
@@ -1087,6 +1087,8 @@ mod tests {
         assert_eq!(spoken_control_click_target("请单击刷新按钮"), Some(("刷新".into(), "button".into())));
         assert_eq!(spoken_control_click_target("请帮我点击一下保存按钮"), Some(("保存".into(), "button".into())));
         assert_eq!(spoken_control_click_target("点击搜索框"), Some(("搜索".into(), "edit".into())));
+        assert_eq!(spoken_control_click_target("点击输入框"), Some(("输入".into(), "edit".into())));
+        assert_eq!(spoken_control_click_target("点击文本框"), Some(("文本".into(), "edit".into())));
         assert_eq!(spoken_control_click_target("点击文件菜单项"), Some(("文件".into(), "menuitem".into())));
         assert_eq!(spoken_control_click_target("点击同意复选框"), Some(("同意".into(), "checkbox".into())));
         assert_eq!(spoken_control_click_target("点击"), None);
