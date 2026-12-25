@@ -254,6 +254,11 @@ export default function App() {
               if (!voiceSessionRef.current || controller.signal.aborted) break;
               const message = String(error);
               if (message.includes("暂时没有听到语音")) continue;
+              if (message.includes("NotAllowedError") || message.includes("麦克风权限") || message.includes("不支持麦克风")) {
+                voiceSessionRef.current = false;
+                setVoiceSessionActive(false);
+                break;
+              }
               setNotice("云端语音识别暂时不可用：" + message);
               await new Promise(resolve => window.setTimeout(resolve, 1200));
             } finally {
@@ -321,6 +326,7 @@ export default function App() {
     voiceSessionRef.current = false;
     if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
     recognitionRef.current?.stop();
+    speechAbortRef.current?.abort();
   }, []);
 
   async function openWebsite() {
