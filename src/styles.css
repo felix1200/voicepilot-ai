@@ -104,3 +104,20 @@
 .advanced-tools > .model-panel,
 .advanced-tools > .ocr-panel { margin-top: 18px; }
 .advanced-tools > .cards { margin-bottom: 18px; }
+
+
+/* First-run experience: plain language, one primary task surface. */
+.sidebottom { display: none !important; }
+.main > header aside { display: none !important; }
+.safe-action-panel, .advanced-tools { display: none !important; }
+.content { max-width: 980px; }
+.content > .kicker { color: #a99cf4; letter-spacing: 2px; }
+.content > h1 { font-size: clamp(34px, 5vw, 54px); line-height: 1.12; letter-spacing: -1.5px; }
+.content > h1 em { font-style: normal; color: #a99cf4; }
+.content > .intro { max-width: 620px; font-size: 14px; line-height: 1.8; }
+.composer { margin-top: 30px; }
+.composer textarea { min-height: 112px; font-size: 14px; }
+.composer footer > small { color: #969bb0; font-size: 11px; }
+.composer footer button, .composer footer select { font-size: 12px; }
+.voice { padding: 12px 17px; }
+.voice-privacy { font-size: 10px; }

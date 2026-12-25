@@ -328,21 +328,21 @@ export default function App() {
     <main className="shell">
       <aside className="sidebar">
         <div className="brand"><div className="logo">V</div><div><b>VoicePilot</b><small>AI DESKTOP AGENT</small></div></div>
-        <label>WORKSPACE</label>
-        <button className={tab === "assistant" ? "nav active" : "nav"} onClick={() => { setTab("assistant"); setNotice(""); }}>✳　Assistant</button>
-        <button className={tab === "history" ? "nav active" : "nav"} onClick={() => { setTab("history"); setNotice(""); void refreshHistory(); }}>◷　Activity history <span className="nav-count">{activity.length}</span></button>
+        <label>工作区</label>
+        <button className={tab === "assistant" ? "nav active" : "nav"} onClick={() => { setTab("assistant"); setNotice(""); }}>✳　语音助手</button>
+        <button className={tab === "history" ? "nav active" : "nav"} onClick={() => { setTab("history"); setNotice(""); void refreshHistory(); }}>◷　任务记录 <span className="nav-count">{activity.length}</span></button>
         <div className="sidebottom">
           <div className="local"><span>●　Local mode</span><p>Device-first workspace. Cloud features will require sign-in.</p></div>
           <div className="guest"><i>G</i><span><b>Guest session</b><small>Not signed in</small></span></div>
         </div>
       </aside>
       <section className="main">
-        <header>Workspace　<span>/</span>　{tab === "assistant" ? "Assistant" : "Activity history"}<aside><i/> {runtimeLabel}</aside></header>
+        <header>VoicePilot　<span>/</span>　{tab === "assistant" ? "语音助手" : "任务记录"}<aside><i/> {runtimeLabel}</aside></header>
         {tab === "assistant" ? (
           <div className="content">
-            <div className="kicker">—　YOUR DESKTOP, IN YOUR CONTROL</div>
-            <h1>What would you like<br/>to get <em>done?</em></h1>
-            <p className="intro">Speak naturally. Priorities: browser navigation and search, WeChat message drafts, and Excel data entry. VoicePilot avoids typing and mouse work wherever safe.</p>
+            <div className="kicker">VOICEPILOT AI</div>
+            <h1>你想让电脑<br/><em>帮你做什么？</em></h1>
+            <p className="intro">直接说出你想完成的事情，VoicePilot 会尽力帮你操作电脑。</p>
             {getPlatformKind() === "desktop" && (
               <section className="safe-action-panel">
                 <div><small>VOICE-FIRST DESKTOP CONTROL</small><b>Say it. Let your PC do it.</b><p>优先试试：“搜索今天的 AI 新闻”、“微信给张三发消息下午三点开会”、“Excel记录 日期，项目，数量，备注”。微信只填写草稿，不会自动发送；Excel 从当前选中单元格开始填写。</p></div>
@@ -353,12 +353,12 @@ export default function App() {
               </section>
             )}
             <div className="composer">
-              <textarea value={task} onChange={e => setTask(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void createPlan(); } }} placeholder="Describe a task… e.g. Help me organize a project checklist" aria-label="Describe a task"/>
-              <footer><small>↵ Generate a plan · Shift + ↵ New line</small><div><select aria-label="Voice input language" value={voiceLanguage} onChange={e => setVoiceLanguage(e.target.value as typeof voiceLanguage)} disabled={listening}><option value="en-US">Voice · English</option><option value="zh-CN">语音 · 中文</option></select><button className={listening ? "voice listening" : "voice"} onClick={toggleVoiceInput} aria-pressed={listening}>{listening ? "■ Stop listening" : voiceExecuting ? "Working…" : "◉ Speak & execute"}</button><button className="save-task" disabled={!task.trim() || saving || planning} onClick={() => void submit()}>{saving ? "Saving…" : "Save task"}</button><button className="send" disabled={!task.trim() || saving || planning} onClick={() => void createPlan()}>{planning ? "Planning…" : "Plan with local AI　↗"}</button></div></footer>
+              <textarea value={task} onChange={e => setTask(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void createPlan(); } }} placeholder="例如：帮我搜索今天的 AI 新闻，或把这条数据记入 Excel" aria-label="Describe a task"/>
+              <footer><small>输入任务，或点击右侧按钮开始说话</small><div><select aria-label="Voice input language" value={voiceLanguage} onChange={e => setVoiceLanguage(e.target.value as typeof voiceLanguage)} disabled={listening}><option value="en-US">Voice · English</option><option value="zh-CN">语音 · 中文</option></select><button className={listening ? "voice listening" : "voice"} onClick={toggleVoiceInput} aria-pressed={listening}>{listening ? "停止聆听" : voiceExecuting ? "正在处理…" : "🎙 开始说话"}</button><button className="save-task" disabled={!task.trim() || saving || planning} onClick={() => void submit()}>{saving ? "正在保存…" : "保存记录"}</button><button className="send" disabled={!task.trim() || saving || planning} onClick={() => void createPlan()}>{planning ? "正在理解…" : "理解任务　↗"}</button></div></footer>
             </div>
-            <p className="voice-privacy">语音识别当前依赖 Windows WebView 语音服务，可能联网处理音频。浏览器、微信草稿和 Excel 输入通过本机键盘控制；微信消息不会自动发送，不执行 Shell 命令。</p>
+            <p className="voice-privacy">语音识别目前需要系统语音服务。发送消息、删除内容等重要操作仍需你确认。</p>
             {notice && <p className="notice" role="status">{notice}</p>}
-            {plan && <section className="plan-panel" aria-live="polite"><div className="plan-heading"><div><small>LOCAL AI · DRAFT PLAN</small><h2>{plan.summary}</h2></div><span>REVIEW ONLY</span></div><ol>{plan.steps.map((step, index) => <li key={index}><b>{step.title}</b><p>{step.detail}</p></li>)}</ol><p className="plan-safety">This is a suggestion only. VoicePilot has not opened apps, read files, run commands, or changed your device.</p></section>}
+            {plan && <section className="plan-panel" aria-live="polite"><div className="plan-heading"><div><small>任务建议</small><h2>{plan.summary}</h2></div><span>供你确认</span></div><ol>{plan.steps.map((step, index) => <li key={index}><b>{step.title}</b><p>{step.detail}</p></li>)}</ol><p className="plan-safety">这是操作建议，目前尚未执行电脑操作。</p></section>}
             <details className="advanced-tools">
               <summary>高级工具与设置 · 本地 AI、OCR、图像理解</summary>
             <p className="trust">⌑　Task planning runs locally through the managed llama.cpp engine. Your task stays on this device.</p>
@@ -412,16 +412,16 @@ export default function App() {
               <article><i>⌘</i><h3>Natural language</h3><p>Describe an outcome in plain language instead of memorizing commands.</p><small>INTERFACE READY</small></article>
               <article><i>◈</i><h3>Local-first AI</h3><p>Generate task plans on your device with the managed llama.cpp engine.</p><small>PLANNING INTEGRATION</small></article>
               <article><i>⬡</i><h3>You stay in control</h3><p>Review proposed steps. System actions remain disabled in this release.</p><small>SAFETY BASELINE</small></article>
-            </details>
             </div>
+            </details>
           </div>
         ) : (
           <div className="content">
-            <small className="muted">YOUR WORKSPACE</small>
-            <div className="history-heading"><div><h1>Activity history</h1><p className="intro">Tasks saved in the local SQLite database. No tasks have been executed.</p></div>{activity.length > 0 && <button className="clear-history" onClick={() => void clearHistory()}>Clear history</button>}</div>
+            <small className="muted">任务记录</small>
+            <div className="history-heading"><div><h1>任务记录</h1><p className="intro">这里显示保存在本机的任务。</p></div>{activity.length > 0 && <button className="clear-history" onClick={() => void clearHistory()}>清空记录</button>}</div>
             {loadingHistory ? <div className="history empty-history"><b>Loading local history…</b></div> :
-              activity.length === 0 ? <div className="history empty-history"><b>No saved tasks yet</b><p>Tasks you save from Assistant will appear here.</p><button onClick={() => setTab("assistant")}>Create a task</button></div> :
-              <div className="activity-list">{activity.map((item) => <article className="activity-item" key={item.id}><div><b>{item.task}</b><p>{new Date(item.createdAt).toLocaleString()} · Saved on this device</p></div><span>Saved locally</span></article>)}</div>}
+              activity.length === 0 ? <div className="history empty-history"><b>还没有任务记录</b><p>保存的任务会显示在这里。</p><button onClick={() => setTab("assistant")}>开始新任务</button></div> :
+              <div className="activity-list">{activity.map((item) => <article className="activity-item" key={item.id}><div><b>{item.task}</b><p>{new Date(item.createdAt).toLocaleString()} · 保存在本机</p></div><span>已保存</span></article>)}</div>}
           </div>
         )}
       </section>

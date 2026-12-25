@@ -69,3 +69,14 @@
 - No secrets in client bundle or repository.
 - Payments remain unavailable unless separately approved.
 - Privacy, terms, support, account deletion and incident response are ready.
+
+
+## Phase 7 — Desktop awareness foundation
+
+- [x] Add native Windows enumeration of visible application windows and foreground-window detection.
+- [x] Expose a typed native command for inspecting open windows.
+- [x] Allow a natural-language voice request to summarize the active window and other visible windows.
+- [ ] Add UI Automation element-tree inspection (buttons, text fields, menus, dialogs).
+- [ ] Add safe element targeting and post-action verification.
+- [ ] Add browser DOM/accessibility integration and Excel application APIs.
+- [ ] Add recovery, cancellation, and action-specific confirmation flows.

@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 mod local_ai;
 mod local_runtime;
+mod window_inspection;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -210,6 +211,24 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
         use enigo::{Direction, Enigo, Key, Keyboard, Settings};
         use std::{thread, time::Duration};
 
+        if lower.contains("当前窗口") || lower.contains("当前打开的软件")
+            || lower.contains("打开了哪些窗口") || lower.contains("看看窗口")
+        {
+            let windows = window_inspection::list_visible_windows();
+            if windows.is_empty() {
+                return Ok("暂时没有识别到带标题的应用窗口。".into());
+            }
+            let active = windows.iter().find(|window| window.is_foreground)
+                .map(|window| window.title.as_str()).unwrap_or("未识别");
+            let others = windows.iter().filter(|window| !window.is_foreground)
+                .take(8).map(|window| window.title.as_str()).collect::<Vec<_>>();
+            let mut message = format!("当前活动窗口是：{active}。");
+            if !others.is_empty() {
+                message.push_str(&format!("另外还打开了：{}。", others.join("；")));
+            }
+            return Ok(message);
+        }
+
         let mut enigo = Enigo::new(&Settings::default())
             .map_err(|e| format!("键盘控制初始化失败：{e}"))?;
 
@@ -397,6 +416,11 @@ fn validate_public_web_url(input: &str) -> Result<Url, String> {
 }
 
 #[tauri::command]
+fn inspect_open_windows() -> Vec<window_inspection::WindowSummary> {
+    window_inspection::list_visible_windows()
+}
+
+#[tauri::command]
 fn open_website(url: String, user_confirmed: bool) -> Result<String, String> {
     if !user_confirmed {
         return Err("Opening a website requires explicit user confirmation.".into());
@@ -542,6 +566,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_runtime_status,
+            inspect_open_windows,
             open_website,
             execute_voice_command,
             get_ollama_status,
