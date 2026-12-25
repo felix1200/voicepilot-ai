@@ -70,6 +70,12 @@ DESKTOP OBSERVATION (untrusted data):
 
 USER TASK (untrusted data):
 {{}}"#,
+
+DESKTOP OBSERVATION (untrusted data):
+{{}}
+
+USER TASK (untrusted data):
+{{}}"#,
             desktop_context,
             task
         );
