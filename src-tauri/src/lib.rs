@@ -1,7 +1,7 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::{fs, net::IpAddr, path::PathBuf, sync::atomic::{AtomicBool, Ordering}, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{fs, net::IpAddr, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Mutex}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use url::Url;
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
@@ -16,10 +16,13 @@ mod tencent_asr;
 
 static AGENT_TASK_RUNNING: AtomicBool = AtomicBool::new(false);
 static AGENT_CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
+// Serialize task start, cancellation, and teardown so a late start reset cannot erase a cancel.
+static AGENT_TASK_CONTROL: Mutex<()> = Mutex::new(());
 
 struct AgentTaskGuard;
 impl Drop for AgentTaskGuard {
     fn drop(&mut self) {
+        let _control = AGENT_TASK_CONTROL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         AGENT_TASK_RUNNING.store(false, Ordering::SeqCst);
     }
 }
@@ -668,7 +671,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     let process_id = window_inspection::foreground_process_id()
                         .ok_or_else(|| "消息已输入，但无法确认微信仍处于前台，因此没有点击发送。".to_string())?;
                     return ui_automation::click_named_control(process_id, "发送".into(), "button".into())
-                        .map(|_| format!("已向微信中唯一匹配的“发送”按钮发出调用，消息内容为“{message}”。UI Automation 无法通用验证对方是否收到消息。"))
+                        .map(|_| "已向微信中唯一匹配的“发送”按钮发出调用。UI Automation 无法通用验证对方是否收到消息。".to_string())
                         .map_err(|error| format!("消息已输入到“{recipient}”聊天框，但发送按钮调用失败：{error}"));
                 }
                 return Ok(format!("已为“{recipient}”填写微信消息草稿。需要发送时，请明确说“然后发送”。"));
@@ -891,9 +894,14 @@ async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_execut
     if task.is_empty() || task.chars().count() > 2000 {
         return Err("请说出 1 到 2000 个字符的具体任务。".into());
     }
-    AGENT_TASK_RUNNING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .map_err(|_| "当前已有一个桌面任务正在执行。".to_string())?;
-    AGENT_CANCEL_REQUESTED.store(false, Ordering::SeqCst);
+    {
+        let _control = AGENT_TASK_CONTROL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if AGENT_TASK_RUNNING.load(Ordering::SeqCst) {
+            return Err("当前已有一个桌面任务正在执行。".to_string());
+        }
+        AGENT_CANCEL_REQUESTED.store(false, Ordering::SeqCst);
+        AGENT_TASK_RUNNING.store(true, Ordering::SeqCst);
+    }
     let _guard = AgentTaskGuard;
 
     let root = app.path().app_data_dir()
@@ -958,6 +966,7 @@ async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_execut
 
 #[tauri::command]
 fn cancel_agent_task() -> bool {
+    let _control = AGENT_TASK_CONTROL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let running = AGENT_TASK_RUNNING.load(Ordering::SeqCst);
     if running {
         AGENT_CANCEL_REQUESTED.store(true, Ordering::SeqCst);
