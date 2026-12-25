@@ -118,7 +118,10 @@ fn control_type_matches(expected: &str, actual: &str) -> bool {
 
 #[cfg(target_os = "windows")]
 fn click_named_control_on_com_thread(process_id: u32, query: String, expected_type: String) -> Result<(), String> {
-    use uiautomation::UIAutomation;
+    use uiautomation::{
+        patterns::{UIExpandCollapsePattern, UIInvokePattern, UITogglePattern},
+        UIAutomation,
+    };
     let automation = UIAutomation::new()
         .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
     let elements = automation.create_matcher()
@@ -144,7 +147,23 @@ fn click_named_control_on_com_thread(process_id: u32, query: String, expected_ty
     {
         return Err("控件所属应用、可见状态或可用状态已变化，本次操作已取消。".into());
     }
-    target.click().map_err(|_| "Windows 未能点击该控件；没有确认操作结果。".to_string())
+    // Use the control's semantic UI Automation pattern instead of a blind
+    // coordinate click. Edit controls receive focus; toggles, expanders and
+    // invokable controls use their respective provider patterns.
+    let action_result = match expected_type.as_str() {
+        "edit" => target.set_focus(),
+        "checkbox" => target.get_pattern::<UITogglePattern>()
+            .and_then(|pattern| pattern.toggle()),
+        "combobox" => target.get_pattern::<UIExpandCollapsePattern>()
+            .and_then(|pattern| pattern.expand()),
+        "button" | "menuitem" | "hyperlink" => target.get_pattern::<UIInvokePattern>()
+            .and_then(|pattern| pattern.invoke()),
+        _ => return Err("暂不支持这种控件操作。".into()),
+    };
+    action_result.map_err(|_| format!(
+        "Windows 控件不支持所需的 {expected_type} 操作，或操作未能执行。没有改用坐标点击。"
+    ))?;
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
