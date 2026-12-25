@@ -52,7 +52,7 @@ CI success confirms frontend build, Rust tests, Windows installer packaging and 
 
 **Decision:** Speech recognition quality takes priority over insisting on offline-only recognition. Keep a local/browser recognizer where it performs well, and add a provider-neutral adapter for mainland-China cloud ASR when recognition quality or runtime compatibility requires it.
 
-**Provider selection:** Use Baidu AI Speech as the initial provider. This is a pragmatic choice based on its published support for real-time Mandarin recognition, voice-command scenarios and a published free-call allowance. Public vendor accuracy figures are not directly comparable and are not a guarantee of real-world performance. Skip a three-vendor benchmark to accelerate delivery; keep the adapter replaceable so another provider can be introduced later if real usage shows a need.
+**Provider selection:** Use Tencent Cloud real-time ASR as the initial provider. This is a pragmatic choice based on its established use in high-volume consumer voice products, support for real-time streaming voice input, and a clearly advertised zero-cost new-user trial (5 hours of real-time recognition and 5,000 one-shot calls, subject to current eligibility and expiry rules). Do not spend implementation time benchmarking multiple vendors. Keep the adapter replaceable, but proceed with Tencent unless a concrete integration blocker appears.
 
 **Free-only hard gate:**
 - Cloud ASR must use free trial/free monthly resources only.
@@ -68,11 +68,11 @@ CI success confirms frontend build, Rust tests, Windows installer packaging and 
 - API secrets must stay out of the frontend bundle, logs and repository; store credentials using the Windows OS credential store.
 - Cloud ASR returns text only. Task understanding, policy checks, desktop actions and post-action verification remain inside VoicePilot.
 
-**Current implementation status:** Existing voice input uses browser/WebView SpeechRecognition with automatic restart. Cloud ASR is not yet integrated. Baidu's public product page advertises 100,000 free calls per enterprise account with a one-year validity period; confirm the account's actual entitlement and expiry in the console before enabling requests. Do not assume the allowance renews monthly. The integration must fail closed if the remaining free quota cannot be established.
+**Current implementation status:** Existing voice input uses browser/WebView SpeechRecognition with automatic restart. Cloud ASR is not yet integrated. Tencent's public product page advertises a zero-cost new-user trial with 5 hours of real-time recognition and 5,000 one-shot calls, valid within the purchase month; this is a limited trial, not a permanent recurring free allowance. Confirm the account's actual entitlement and expiry before enabling requests. The integration must fail closed if the remaining free quota cannot be established.
 
 
 ## 2026-12-25 — Speech audio transport contract
 
 **Decision:** Normalize user-requested microphone clips to PCM16, 16 kHz, mono WAV before provider adapters. Keep capture bounded to 30 seconds per clip and 1 MB per encoded WAV. Native validation rejects malformed, oversized, wrong-rate, stereo, non-PCM or out-of-range audio before any provider request.
 
-**Implementation:** `src/services/speechAudio.ts` captures only after an explicit call, converts browser-recorded audio to the normalized WAV format, and always stops microphone tracks. `src-tauri/src/speech_recognition.rs` validates the encoded WAV without uploading or persisting it. This is a transport foundation only; no cloud provider has been selected or called yet.
+**Implementation:** `src/services/speechAudio.ts` captures only after an explicit call, converts browser-recorded audio to the normalized WAV format, and always stops microphone tracks. `src-tauri/src/speech_recognition.rs` validates the encoded WAV without uploading or persisting it. This is a transport foundation only; Tencent Cloud is selected, but no cloud provider has been integrated or called yet.
