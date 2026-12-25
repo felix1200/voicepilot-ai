@@ -14,7 +14,7 @@ VoicePilot AI is a Windows desktop voice assistant designed to help people opera
 
 ## Important limitations
 
-- The local AI currently creates a **textual plan**. It does not yet turn that plan into a validated sequence of typed actions and execute it as a general multi-step workflow.
+- The planning workspace still creates a **textual review plan**. Separately, explicit multi-step voice requests now route to an experimental typed-action executor limited to focusing a text field, typing into a verified focused field, and invoking an exact named control in the current foreground process. This is not yet a general-purpose desktop agent and has not passed a Windows build/device test.
 - The deterministic voice-command handler supports only a limited set of known command patterns. It is not equivalent to full natural-language desktop control.
 - Some UI Automation actions can confirm focus or a control-state change; invoking a button does not prove that the associated business operation (send, save, submit, payment, etc.) succeeded.
 - A Windows command already in progress may not be interruptible immediately. Session cancellation currently prevents stale queued commands and follow-up capture, but does not guarantee cancellation inside every native action.
