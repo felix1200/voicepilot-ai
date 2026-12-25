@@ -16,6 +16,7 @@ These items indicate code exists, not that they have passed Windows device accep
 - [x] Basic deterministic voice commands for window management, selected browser shortcuts, selected app launch, basic text entry and limited control operations.
 - [x] Managed llama.cpp runtime/model download with pinned URLs and SHA-256 checks.
 - [x] Local text-model task planning returning a high-level textual plan.
+- [x] Experimental typed desktop-agent schema, bounded action executor, foreground-process binding, explicit-intent guard for sensitive controls, and cooperative task cancellation (Windows build/device verification pending).
 - [x] Explicit-session audio capture, silence segmentation and WAV conversion.
 - [x] Tencent Cloud one-shot ASR adapter, Windows Credential Manager storage and local rolling usage guard.
 - [x] Session-scoped voice queue cleanup and stale callback protection.
