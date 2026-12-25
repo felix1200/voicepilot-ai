@@ -102,7 +102,7 @@ pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
 }
 
 
-fn is_low_risk_button_label(name: &str) -> bool {
+pub fn is_low_risk_button_label(name: &str) -> bool {
     matches!(
         name.trim().to_lowercase().as_str(),
         "搜索" | "查找" | "刷新" | "展开" | "折叠" | "保存" |
