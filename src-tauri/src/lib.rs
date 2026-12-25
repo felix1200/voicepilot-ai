@@ -274,19 +274,36 @@ fn pointer_click_action(spoken: &str) -> Option<(&'static str, u8)> {
 fn spoken_control_click_target(spoken: &str) -> Option<(String, String)> {
     let mut text = spoken.trim();
     for prefix in ["请帮我", "麻烦你", "帮我", "请"] {
-        if let Some(rest) = text.strip_prefix(prefix) { text = rest.trim_start(); break; }
+        if let Some(rest) = text.strip_prefix(prefix) {
+            text = rest.trim_start();
+            break;
+        }
     }
+
     let marker = ["点击一下", "点击", "单击", "点一下", "按一下", "按下", "点"]
-        .iter().find(|marker| text.starts_with(**marker))?;
-    let mut query = text[marker.len()..].trim();
-    query = query.trim_start_matches(|c: char| c == '：' || c == ':' || c == ' ' || c == '，' || c == ',');
-    let kinds = [("输入框", "edit"), ("搜索框", "edit"), ("文本框", "edit"),
-        ("下拉框", "combobox"), ("下拉菜单", "combobox"), ("复选框", "checkbox"),
-        ("菜单项", "menuitem"), ("超链接", "hyperlink"), ("链接", "hyperlink"), ("按钮", "button")];
-    let (suffix, kind) = kinds.iter().find(|(suffix, _)| query.ends_with(*suffix))?;
-    query = query.strip_suffix(suffix)?.trim();
-    if query.is_empty() || query.chars().count() > 80 || query.contains("然后") || query.contains("再")
-        || query.starts_with("不要") || query.starts_with("别") { return None; }
+        .iter()
+        .find(|marker| text.starts_with(**marker))?;
+    let remainder = text[marker.len()..].trim();
+    let remainder = remainder.trim_start_matches(|c: char| {
+        matches!(c, '：' | ':' | ' ' | '，' | ',')
+    });
+
+    let kinds = [
+        ("输入框", "edit"), ("搜索框", "edit"), ("文本框", "edit"),
+        ("下拉框", "combobox"), ("下拉菜单", "combobox"),
+        ("复选框", "checkbox"), ("菜单项", "menuitem"),
+        ("超链接", "hyperlink"), ("链接", "hyperlink"), ("按钮", "button"),
+    ];
+    let (suffix, kind) = kinds.iter()
+        .find(|(suffix, _)| remainder.ends_with(*suffix))?;
+    let query = remainder.strip_suffix(suffix)?.trim();
+
+    if query.is_empty() || query.chars().count() > 80
+        || query.contains("然后") || query.contains("再")
+        || query.starts_with("不要") || query.starts_with("别")
+    {
+        return None;
+    }
     Some((query.to_string(), (*kind).to_string()))
 }
 
