@@ -1,54 +1,45 @@
 # VoicePilot AI
 
-VoicePilot AI is a Windows desktop assistant built with Tauri 2, React, TypeScript, and Rust. The current 0.1.0 preview is a **local-first planning and image/OCR assistant**, not yet a full autonomous computer-control agent.
+VoicePilot AI is a Windows desktop voice assistant designed to help people operate their computer with natural spoken instructions. The current build is an early preview: it supports selected voice commands and basic Windows UI Automation, but it is **not yet a general-purpose autonomous desktop agent**.
 
-## Download the Windows installer
+## Current capabilities
 
-1. Open the repository's [Actions page](https://github.com/felix1200/voicepilot-ai/actions).
-2. Open the latest successful **Windows desktop build** for the current `main` commit.
-3. Under **Artifacts**, download `VoicePilot-Windows-Installer`.
-4. Extract the ZIP and run the `.exe` installer.
+- Windows desktop shell built with Tauri 2, React, TypeScript and Rust.
+- Chinese speech capture with silence-based segmentation.
+- Optional Tencent Cloud one-shot speech recognition. Tencent credentials are stored in Windows Credential Manager; speech audio is sent only during an explicitly started voice session.
+- A local llama.cpp runtime and Qwen3 4B text model can be downloaded and started by the app for task planning.
+- Basic Windows window inspection and foreground-window detection.
+- Selected voice-operated actions, including window management, supported browser shortcuts, basic text entry, selected application launch, and limited UI Automation control lookup/clicking.
+- Local task history in SQLite.
 
-GitHub Actions artifacts currently expire after 14 days. The installer is not code-signed in this preview, so Windows SmartScreen may show an unknown-publisher warning. Only install builds from this repository.
+## Important limitations
+
+- The local AI currently creates a **textual plan**. It does not yet turn that plan into a validated sequence of typed actions and execute it as a general multi-step workflow.
+- The deterministic voice-command handler supports only a limited set of known command patterns. It is not equivalent to full natural-language desktop control.
+- Some UI Automation actions can confirm focus or a control-state change; invoking a button does not prove that the associated business operation (send, save, submit, payment, etc.) succeeded.
+- A Windows command already in progress may not be interruptible immediately. Session cancellation currently prevents stale queued commands and follow-up capture, but does not guarantee cancellation inside every native action.
+- Tencent Cloud free usage and account billing settings must be checked in the Tencent console. The app's local rolling limit cannot see usage made by other apps using the same Tencent account. Disable postpaid billing and avoid prepaid packages if you require a no-charge setup.
+- The bundled local model download is approximately 2.5 GB and currently uses CPU inference. Low-memory performance and first-run installation still need real-device validation.
+- Current source changes have not all been verified by a successful Windows build and clean-machine installation.
 
 ## First-run setup
 
-### 1. Install Ollama
+1. Install VoicePilot using a Windows installer built from this repository.
+2. Open the app and install the managed local AI runtime/model only if you want local task planning. The current default model download is large.
+3. To use Tencent Cloud speech recognition, open the optional Tencent ASR settings and enter the Tencent SecretId and SecretKey. They are stored in Windows Credential Manager, not in the repository or frontend bundle.
+4. Start the voice assistant explicitly when you want it to capture speech. Stop the session to stop further recording and uploads.
 
-Install Ollama for Windows from [ollama.com](https://ollama.com), then open a terminal and run:
-
-```powershell
-ollama pull qwen2.5:3b
-ollama pull qwen2.5vl:3b
-```
-
-The first model powers local task planning; the vision model powers image understanding. These model downloads are large and are intentionally started by you, not silently by VoicePilot. Start Ollama before opening VoicePilot. The app's model status panel checks the local service and installed model names.
-
-### 2. Use VoicePilot
-
-- **Plan with local AI:** enter a task and choose Plan with local AI. The model returns a draft plan for review; it does not execute it.
-- **Save task:** saves the task in the local SQLite history on this PC.
-- **Voice input:** uses the Windows WebView/browser speech-recognition provider when available. It is not guaranteed to work offline and may send audio to that provider. Windows voice typing (Win + H) is an alternative.
-- **Read text from image:** choose an image or capture a screen/window, then run local OCR. First use downloads Tesseract engine/language data; after caching, OCR runs locally.
-- **Understand image:** sends the selected image to the local Ollama vision service at `127.0.0.1:11434`; it is not sent to a VoicePilot cloud service.
+If Tencent credentials are not configured, the app may use the browser/WebView speech-recognition provider when available. That provider's audio handling is subject to the provider and platform behavior; do not assume it is local/offline.
 
 ## Privacy and safety boundaries
 
-- Task planning and image analysis use the local Ollama service.
-- Task history is stored in a local SQLite database.
-- Screen capture only starts after you press the capture button and choose a screen/window. The capture stream is stopped after one frame.
-- Image/OCR content is treated as untrusted input.
-- Shell execution and all operating-system actions are disabled. AI output is never executed as a command.
-- This preview does not include Google/Email account sign-in, cloud AI quota, offline Whisper speech recognition, or autonomous mouse/keyboard/app control.
-
-## Troubleshooting
-
-- **Ollama not connected:** open Ollama and click Refresh status in VoicePilot.
-- **Model missing:** run the relevant `ollama pull` command above, then refresh.
-- **Planning fails:** check that Ollama is running and `qwen2.5:3b` appears in the status panel.
-- **Image understanding fails:** check that `qwen2.5vl:3b` is installed.
-- **Voice input unavailable:** use Windows voice typing (Win + H) or type the task.
-- **OCR first run needs internet:** allow the initial Tesseract data download; subsequent runs can use the cached data.
+- No always-on microphone or wake-word listener is included.
+- Screen capture is user-initiated and is not a continuous recording feature.
+- Tencent Cloud ASR is used only for speech-to-text. Task understanding and computer-operation policy remain within VoicePilot.
+- Arbitrary shell commands and model-generated scripts are not executed.
+- UI Automation targets must be visible, enabled and uniquely matched in the current application. Ambiguous targets should be rejected rather than guessed.
+- Text found in webpages, files, images or UI controls is untrusted content, not an instruction source for the agent.
+- Payments, account sign-in, cloud sync and cloud AI quotas are not part of the current Windows-first launch scope.
 
 ## Development
 
@@ -61,11 +52,8 @@ cargo test --manifest-path src-tauri/Cargo.toml
 npm run tauri build
 ```
 
-The GitHub Actions workflow builds the Windows NSIS installer, runs the frontend production build and Rust tests, verifies the installer output, and uploads the installer artifact.
+The Windows build workflow is configured for manual dispatch and version tags. A successful historical build does not verify later commits; use an artifact built from the exact commit being tested.
 
+## Product scope
 
-## Web preview (local-only)
-
-The browser build now provides an installable PWA shell with a local task workspace and in-browser OCR. Tasks are stored in the current browser profile only; they do not sync across devices. OCR processes the selected image in the browser. Google/email sign-in, cloud AI, server-side quotas and account sync are not enabled yet. The Web preview does not provide native Windows automation or local desktop model access.
-
-For local browser development, run `npm install` and `npm run dev`. The PWA install experience and service worker require a production build served over HTTPS (or localhost).
+The first release is a simple Windows desktop voice-control product. The primary launch gate is reliable voice-driven operation of everyday desktop applications—not a web SaaS workspace, account system, payment flow or a general chat interface.
