@@ -227,7 +227,13 @@ export default function App() {
       setNotice("无法启动语音识别：" + String(error));
     }
   }
-  useEffect(() => () => {\n    voiceSessionRef.current = false;\n    if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);\n    recognitionRef.current?.stop();\n  }, []);\n\n  async function openWebsite() {
+  useEffect(() => () => {
+    voiceSessionRef.current = false;
+    if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+    recognitionRef.current?.stop();
+  }, []);
+
+  async function openWebsite() {
     const candidate = websiteUrl.trim();
     if (!candidate || openingWebsite || getPlatformKind() !== "desktop") return;
     const confirmed = window.confirm(
