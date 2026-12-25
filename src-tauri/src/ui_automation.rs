@@ -134,8 +134,8 @@ fn click_confirmed_button_on_com_thread(process_id: u32, query: String) -> Resul
         return Err("找到多个同名按钮。为避免误操作，请先切换到目标更明确的窗口。".into());
     }
     let actual_name = target.get_name().unwrap_or_default();
-    if !is_low_risk_button_label(&actual_name) {
-        return Err("这个按钮不在当前允许自动操作的低风险范围内。发送、提交、删除、支付、保存等操作暂不开放。".into());
+    if actual_name.trim().is_empty() {
+        return Err("目标按钮没有可验证的名称，已取消操作。".into());
     }
     if target.get_process_id().unwrap_or_default() != process_id
         || crate::window_inspection::foreground_process_id() != Some(process_id)
@@ -154,9 +154,9 @@ pub fn click_confirmed_safe_button(process_id: u32, query: String) -> Result<(),
         return Err("无法确认当前活动应用的进程。".into());
     }
     let query = normalize_control_query(&query)?;
-    if !is_low_risk_button_label(&query) {
-        return Err("目前只允许点击搜索、查找、刷新、展开和折叠等低风险按钮。".into());
-    }
+    // The caller must use an explicit spoken confirmation phrase for this action.
+    // Any uniquely named, visible, enabled button can be considered; the foreground
+    // process and exact-name checks below still prevent ambiguous cross-window clicks.
     std::thread::spawn(move || click_confirmed_button_on_com_thread(process_id, query))
         .join()
         .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
