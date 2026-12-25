@@ -14,40 +14,75 @@ pub struct FocusedControl {
     pub is_password: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopControlContext {
+    pub focused: FocusedControl,
+    pub visible_controls: Vec<FocusedControl>,
+}
+
 fn limit_text(value: String, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
 }
 
 #[cfg(target_os = "windows")]
-fn inspect_on_com_thread() -> Result<FocusedControl, String> {
+fn inspect_on_com_thread() -> Result<DesktopControlContext, String> {
     use uiautomation::UIAutomation;
 
     let automation = UIAutomation::new()
         .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
     let element = automation.get_focused_element()
         .map_err(|_| "Windows UI Automation could not identify the focused control.".to_string())?;
+    let focused = summarize_element(&element);
+    let process_id = focused.process_id;
+
+    // Enumerate only a shallow, bounded set of controls belonging to the focused app.
+    // Never read ValuePattern contents; accessible names are treated as untrusted metadata.
+    let visible_controls = if process_id > 0 {
+        automation.create_matcher()
+            .process_id(process_id)
+            .depth(5)
+            .timeout(1200)
+            .find_all()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|control| {
+                let summary = summarize_element(&control);
+                (!summary.is_offscreen && (!summary.name.is_empty() || !summary.automation_id.is_empty()))
+                    .then_some(summary)
+            })
+            .take(60)
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    Ok(DesktopControlContext { focused, visible_controls })
+}
+
+#[cfg(target_os = "windows")]
+fn summarize_element(element: &uiautomation::UIElement) -> FocusedControl {
     let is_password = element.is_password().unwrap_or(false);
     let name = if is_password {
         "[password field]".to_string()
     } else {
-        limit_text(element.get_name().unwrap_or_default(), 160)
+        limit_text(element.get_name().unwrap_or_default(), 120)
     };
-
-    Ok(FocusedControl {
+    FocusedControl {
         name,
-        control_type: limit_text(element.get_localized_control_type().unwrap_or_default(), 80),
-        automation_id: limit_text(element.get_automation_id().unwrap_or_default(), 120),
-        class_name: limit_text(element.get_classname().unwrap_or_default(), 120),
+        control_type: limit_text(element.get_localized_control_type().unwrap_or_default(), 60),
+        automation_id: limit_text(element.get_automation_id().unwrap_or_default(), 80),
+        class_name: limit_text(element.get_classname().unwrap_or_default(), 80),
         process_id: element.get_process_id().unwrap_or_default(),
         is_enabled: element.is_enabled().unwrap_or(false),
         is_offscreen: element.is_offscreen().unwrap_or(true),
         has_keyboard_focus: element.has_keyboard_focus().unwrap_or(false),
         is_password,
-    })
+    }
 }
 
 #[cfg(target_os = "windows")]
-pub fn inspect_focused_control() -> Result<FocusedControl, String> {
+pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
     std::thread::spawn(inspect_on_com_thread)
         .join()
         .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
