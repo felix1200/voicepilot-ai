@@ -30,14 +30,14 @@ Do not add generic keypress, arbitrary coordinate click, file path, shell, or pr
 
 ```json
 {
-  "schema_version": 1,
+  "schemaVersion": 1,
   "summary": "Short description",
-  "target_process": "notepad.exe",
+  "targetProcess": "notepad.exe",
   "actions": [
     {
       "type": "focus_control",
-      "control_name": "Find",
-      "control_type": "edit"
+      "controlName": "Find",
+      "controlType": "edit"
     },
     {
       "type": "type_into_focused_control",
@@ -50,7 +50,7 @@ Do not add generic keypress, arbitrary coordinate click, file path, shell, or pr
 Validation requirements:
 - Maximum 6 actions per plan.
 - Maximum 120 characters for summary/control names.
-- Maximum 2,000 characters for each text payload.
+- Maximum 1,998 characters for each text payload (the native text command adds a two-character prefix).
 - Reject unknown action types and unknown fields.
 - Reject empty strings, control type values outside the allowlist and invalid process names.
 - Do not execute a partial plan if validation fails.
