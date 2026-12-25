@@ -85,6 +85,8 @@
 
 - [x] Record provider-neutral, quality-first and free-only product decision.
 - [ ] Build a repeatable Chinese ASR benchmark set and scoring harness.
+- [x] Add explicit-session browser audio capture and conversion to 16 kHz mono PCM16 WAV.
+- [x] Add native WAV format/size/duration validation with unit tests.
 - [ ] Benchmark Tencent Cloud, Baidu Speech and Alibaba Cloud on identical audio samples.
 - [ ] Select the best provider by measured accuracy first, then latency and free-quota sustainability.
 - [ ] Add provider-neutral native ASR adapter; keep provider credentials out of the web UI and client bundle.
