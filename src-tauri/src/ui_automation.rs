@@ -105,8 +105,8 @@ pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
 fn is_low_risk_button_label(name: &str) -> bool {
     matches!(
         name.trim().to_lowercase().as_str(),
-        "搜索" | "查找" | "刷新" | "展开" | "折叠" |
-        "search" | "find" | "refresh" | "expand" | "collapse"
+        "搜索" | "查找" | "刷新" | "展开" | "折叠" | "保存" |
+        "search" | "find" | "refresh" | "expand" | "collapse" | "save"
     )
 }
 
@@ -217,11 +217,12 @@ mod tests {
     use super::limit_text;
 
     #[test]
-    fn only_explicit_low_risk_button_labels_are_clickable() {
+    fn low_risk_buttons_can_be_clicked_without_extra_confirmation() {
         assert!(super::is_low_risk_button_label("搜索"));
         assert!(super::is_low_risk_button_label("Refresh"));
         assert!(!super::is_low_risk_button_label("发送"));
-        assert!(!super::is_low_risk_button_label("保存"));
+        assert!(super::is_low_risk_button_label("保存"));
+        assert!(super::is_low_risk_button_label("Save"));
         assert!(!super::is_low_risk_button_label("Submit"));
     }
 
