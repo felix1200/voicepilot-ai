@@ -469,6 +469,39 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             ));
         }
 
+        if lower.contains("读取屏幕") || lower.contains("读一下屏幕")
+            || lower.contains("屏幕上有什么") || lower.contains("当前页面内容")
+            || lower.contains("读取当前页面") || lower.contains("看看当前页面")
+            || lower.contains("页面上有什么") || lower.contains("读出当前窗口")
+        {
+            let expected_process_id = window_inspection::foreground_process_id()
+                .ok_or_else(|| "无法确认当前活动窗口，请先切换到要读取的应用。".to_string())?;
+            let context = ui_automation::inspect_focused_control()?;
+            if window_inspection::foreground_process_id() != Some(expected_process_id)
+                || context.focused.process_id != expected_process_id
+            {
+                return Err("读取过程中活动窗口发生变化，本次没有返回屏幕内容。".into());
+            }
+            let descriptions = context.visible_controls.iter()
+                .filter(|control| control.process_id == expected_process_id
+                    && !control.is_offscreen && !control.is_password && !control.name.trim().is_empty())
+                .take(25)
+                .map(|control| format!("{}（{}）",
+                    control.name.chars().take(120).collect::<String>(),
+                    if control.control_type.is_empty() { "控件" } else { &control.control_type }))
+                .collect::<Vec<_>>();
+            if descriptions.is_empty() {
+                return Ok("当前应用没有通过 Windows 辅助功能接口提供可读取的屏幕文字。可以尝试让目标窗口处于前台，或使用截图加本地 OCR。".into());
+            }
+            let result = descriptions.join("；");
+            if window_inspection::foreground_process_id() != Some(expected_process_id) {
+                return Err("读取完成前活动窗口发生变化，本次结果已丢弃。".into());
+            }
+            return Ok(format!(
+                "当前活动应用可读取到以下屏幕文字和控件名称（最多显示 25 项）：{result}。说明：这里只读取应用公开给 Windows 辅助功能接口的名称，不读取输入框内容、密码或屏幕截图；网页和复杂画布可能无法完整读取。"
+            ));
+        }
+
         if lower.contains("当前窗口") || lower.contains("当前打开的软件")
             || lower.contains("打开了哪些窗口") || lower.contains("看看窗口")
         {
