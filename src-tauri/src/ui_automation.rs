@@ -101,6 +101,67 @@ pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
     Err("Semantic UI Automation is available in the Windows desktop app only.".into())
 }
 
+
+fn is_low_risk_button_label(name: &str) -> bool {
+    matches!(
+        name.trim().to_lowercase().as_str(),
+        "搜索" | "查找" | "刷新" | "展开" | "折叠" |
+        "search" | "find" | "refresh" | "expand" | "collapse"
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn click_confirmed_button_on_com_thread(process_id: u32, query: String) -> Result<(), String> {
+    use uiautomation::types::ControlType;
+    use uiautomation::UIAutomation;
+
+    let automation = UIAutomation::new()
+        .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let elements = automation.create_matcher()
+        .process_id(process_id)
+        .control_type(ControlType::Button)
+        .depth(6)
+        .timeout(0)
+        .name(query.clone())
+        .find_all()
+        .map_err(|_| "没有找到名称完全匹配的按钮。".to_string())?;
+
+    let mut candidates = elements.into_iter().filter(|element| {
+        element.is_enabled().unwrap_or(false) && !element.is_offscreen().unwrap_or(true)
+    });
+    let target = candidates.next().ok_or_else(|| "没有找到可见且可用的匹配按钮。".to_string())?;
+    if candidates.next().is_some() {
+        return Err("找到多个同名按钮。为避免误操作，请先切换到目标更明确的窗口。".into());
+    }
+    let actual_name = target.get_name().unwrap_or_default();
+    if !is_low_risk_button_label(&actual_name) {
+        return Err("这个按钮不在当前允许自动操作的低风险范围内。发送、提交、删除、支付、保存等操作暂不开放。".into());
+    }
+    if target.get_process_id().unwrap_or_default() != process_id {
+        return Err("按钮所属应用已变化，本次操作已取消。".into());
+    }
+    target.click().map_err(|_| "Windows 未能点击该按钮；没有确认操作结果。".to_string())
+}
+
+#[cfg(target_os = "windows")]
+pub fn click_confirmed_safe_button(process_id: u32, query: String) -> Result<(), String> {
+    if process_id == 0 {
+        return Err("无法确认当前活动应用的进程。".into());
+    }
+    let query = normalize_control_query(&query)?;
+    if !is_low_risk_button_label(&query) {
+        return Err("目前只允许点击搜索、查找、刷新、展开和折叠等低风险按钮。".into());
+    }
+    std::thread::spawn(move || click_confirmed_button_on_com_thread(process_id, query))
+        .join()
+        .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn click_confirmed_safe_button(_process_id: u32, _query: String) -> Result<(), String> {
+    Err("控件操作仅支持 Windows 桌面版。".into())
+}
+
 #[cfg(target_os = "windows")]
 fn find_named_controls_on_com_thread(process_id: u32, query: String) -> Result<Vec<ControlSummary>, String> {
     use uiautomation::UIAutomation;
@@ -149,6 +210,15 @@ pub fn find_named_controls(_process_id: u32, _query: String) -> Result<Vec<Contr
 #[cfg(test)]
 mod tests {
     use super::limit_text;
+
+    #[test]
+    fn only_explicit_low_risk_button_labels_are_clickable() {
+        assert!(super::is_low_risk_button_label("搜索"));
+        assert!(super::is_low_risk_button_label("Refresh"));
+        assert!(!super::is_low_risk_button_label("发送"));
+        assert!(!super::is_low_risk_button_label("保存"));
+        assert!(!super::is_low_risk_button_label("Submit"));
+    }
 
     #[test]
     fn control_query_is_trimmed_and_length_bounded() {

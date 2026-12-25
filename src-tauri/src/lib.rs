@@ -228,6 +228,21 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
         use enigo::{Direction, Enigo, Key, Keyboard, Settings};
         use std::{thread, time::Duration};
 
+        if lower.contains("确认点击") {
+            let query = spoken.find("确认点击")
+                .map(|index| spoken[index + "确认点击".len()..].trim())
+                .unwrap_or("")
+                .trim_matches(|character: char| character == '：' || character == ':' || character == ' ' || character == '，' || character == ',');
+            let query = query.strip_suffix("按钮").or_else(|| query.strip_suffix("控件")).unwrap_or(query).trim();
+            if query.is_empty() {
+                return Err("请明确说出要确认点击的按钮名称，例如：确认点击搜索按钮。".into());
+            }
+            let process_id = window_inspection::foreground_process_id()
+                .ok_or_else(|| "无法确认当前活动窗口，请先切换到目标应用。".to_string())?;
+            ui_automation::click_confirmed_safe_button(process_id, query.to_string())?;
+            return Ok(format!("已向当前应用中唯一匹配的“{query}”低风险按钮发送点击操作。系统已接受点击请求，但尚未验证页面或应用的后续结果。"));
+        }
+
         if (lower.contains("查找") && (lower.contains("控件") || lower.contains("按钮")))
             || lower.contains("找一下") || lower.contains("找按钮")
         {
