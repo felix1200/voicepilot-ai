@@ -11,6 +11,7 @@ mod local_runtime;
 mod window_inspection;
 mod ui_automation;
 mod speech_recognition;
+mod tencent_asr;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -169,6 +170,16 @@ fn get_runtime_status() -> RuntimeStatus {
         execution_enabled: false,
         safety_policy: "proposal-only",
     }
+}
+
+#[tauri::command]
+fn save_tencent_asr_credentials(app_id: String, secret_id: String, secret_key: String) -> Result<String, String> {
+    tencent_asr::save_credentials(app_id, secret_id, secret_key)
+}
+
+#[tauri::command]
+async fn recognize_speech_wav(app: AppHandle, audio_base64: String) -> Result<String, String> {
+    tencent_asr::recognize(app, audio_base64).await
 }
 
 /// Evaluates a typed proposal. This command never executes operating-system actions.
@@ -938,7 +949,9 @@ pub fn run() {
             save_task,
             list_tasks,
             clear_tasks,
-            validate_speech_audio
+            validate_speech_audio,
+            save_tencent_asr_credentials,
+            recognize_speech_wav
         ])
         .build(tauri::generate_context!())
         .expect("error while building VoicePilot AI")
