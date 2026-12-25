@@ -1,0 +1,125 @@
+/**
+ * Session-scoped microphone capture for cloud ASR and repeatable local benchmarks.
+ * Nothing is uploaded by this module. Call recordSpeechWav only after an explicit
+ * user action, then pass the returned WAV to the native ASR adapter.
+ */
+
+export type SpeechWav = {
+  mimeType: "audio/wav";
+  sampleRate: 16000;
+  channels: 1;
+  durationMs: number;
+  audioBase64: string;
+};
+
+const TARGET_SAMPLE_RATE = 16_000;
+const MAX_RECORDING_MS = 30_000;
+const MAX_WAV_BYTES = 1_000_000;
+
+function encodePcm16Wav(samples: Float32Array, sampleRate: number): Uint8Array {
+  const bytesPerSample = 2;
+  const dataBytes = samples.length * bytesPerSample;
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buffer);
+  const writeText = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i));
+  };
+
+  writeText(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeText(8, "WAVE");
+  writeText(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * bytesPerSample, true);
+  view.setUint16(32, bytesPerSample, true);
+  view.setUint16(34, 16, true);
+  writeText(36, "data");
+  view.setUint32(40, dataBytes, true);
+
+  for (let i = 0; i < samples.length; i += 1) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+  }
+  return new Uint8Array(buffer);
+}
+
+function resampleMono(input: Float32Array, inputRate: number, outputRate: number): Float32Array {
+  if (inputRate === outputRate) return input;
+  const outputLength = Math.floor(input.length * outputRate / inputRate);
+  const output = new Float32Array(outputLength);
+  const ratio = inputRate / outputRate;
+  for (let i = 0; i < outputLength; i += 1) {
+    const position = i * ratio;
+    const left = Math.floor(position);
+    const right = Math.min(left + 1, input.length - 1);
+    const fraction = position - left;
+    output[i] = input[left] * (1 - fraction) + input[right] * fraction;
+  }
+  return output;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+/** Capture one user-requested clip. Microphone tracks are always stopped before resolving. */
+export async function recordSpeechWav(maxDurationMs = MAX_RECORDING_MS): Promise<SpeechWav> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error("当前系统不支持麦克风录音。");
+  }
+  if (!Number.isFinite(maxDurationMs) || maxDurationMs < 1000 || maxDurationMs > MAX_RECORDING_MS) {
+    throw new Error("录音时长必须在 1 到 30 秒之间。");
+  }
+
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    video: false,
+  });
+
+  let audioContext: AudioContext | null = null;
+  try {
+    const recorder = new MediaRecorder(stream);
+    const chunks: BlobPart[] = [];
+    const recorded = new Promise<Blob>((resolve, reject) => {
+      recorder.onerror = () => reject(new Error("麦克风录音失败。"));
+      recorder.ondataavailable = event => { if (event.data.size > 0) chunks.push(event.data); };
+      recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }));
+    });
+
+    recorder.start(250);
+    await new Promise<void>(resolve => window.setTimeout(resolve, maxDurationMs));
+    if (recorder.state !== "inactive") recorder.stop();
+    const blob = await recorded;
+    if (blob.size === 0) throw new Error("没有录到有效语音，请重试。");
+
+    audioContext = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
+    const decoded = await audioContext.decodeAudioData(await blob.arrayBuffer());
+    const mono = new Float32Array(decoded.length);
+    for (let channel = 0; channel < decoded.numberOfChannels; channel += 1) {
+      const samples = decoded.getChannelData(channel);
+      for (let i = 0; i < samples.length; i += 1) mono[i] += samples[i] / decoded.numberOfChannels;
+    }
+    const resampled = resampleMono(mono, decoded.sampleRate, TARGET_SAMPLE_RATE);
+    const wav = encodePcm16Wav(resampled, TARGET_SAMPLE_RATE);
+    if (wav.byteLength > MAX_WAV_BYTES) throw new Error("录音文件过大，请缩短语音后重试。");
+
+    return {
+      mimeType: "audio/wav",
+      sampleRate: TARGET_SAMPLE_RATE,
+      channels: 1,
+      durationMs: Math.round(resampled.length * 1000 / TARGET_SAMPLE_RATE),
+      audioBase64: toBase64(wav),
+    };
+  } finally {
+    stream.getTracks().forEach(track => track.stop());
+    if (audioContext && audioContext.state !== "closed") await audioContext.close();
+  }
+}
