@@ -165,20 +165,12 @@ pub fn click_named_control(_process_id: u32, _query: String, _expected_type: Str
 
 #[cfg(target_os = "windows")]
 pub fn click_named_button(process_id: u32, query: String) -> Result<(), String> {
-    if process_id == 0 {
-        return Err("无法确认当前活动应用的进程。".into());
-    }
-    let query = normalize_control_query(&query)?;
-    // Any uniquely named, visible, enabled button can be clicked by a direct voice command.
-    // The foreground process and exact-name checks below prevent ambiguous cross-window clicks.
-    std::thread::spawn(move || click_named_button_on_com_thread(process_id, query))
-        .join()
-        .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
+    click_named_control(process_id, query, "button".into())
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn click_named_button(_process_id: u32, _query: String) -> Result<(), String> {
-    Err("控件操作仅支持 Windows 桌面版。".into())
+pub fn click_named_button(process_id: u32, query: String) -> Result<(), String> {
+    click_named_control(process_id, query, "button".into())
 }
 
 #[cfg(target_os = "windows")]
