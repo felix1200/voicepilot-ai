@@ -1,6 +1,6 @@
 # Typed Desktop Agent Execution Contract
 
-Status: design contract for implementation; **not yet implemented**.
+Status: initial implementation landed in the repository; **not yet built or verified on Windows**. The current executor supports only focus-control, click-control and type-into-focused-control actions.
 
 ## Goal
 
@@ -18,9 +18,9 @@ Connect natural-language task understanding to native Windows automation without
 
 The first executor iteration should support only actions with a native implementation and measurable preconditions:
 
-1. `focus_control`: exact control name and type; target must be unique, visible, enabled and in the foreground process.
-2. `click_control`: exact control name and type; same target constraints; use UIA Invoke/Toggle/Expand patterns only.
-3. `type_into_focused_control`: text payload only; immediately re-observe and require a focused, enabled, non-password text control in the same foreground process.
+1. `focus_control`: exact control name and type; target must be unique, visible, enabled and in the foreground process. Implemented; Windows verification pending.
+2. `click_control`: exact control name and type; same target constraints; use UIA Invoke/Toggle/Expand patterns only. Implemented; Windows verification pending. Sensitive controls require matching explicit user intent.
+3. `type_into_focused_control`: text payload only; re-observe and require a focused, enabled, non-password text control in the same foreground process. Implemented; Windows verification pending.
 4. `window_action`: one of activate, maximize, minimize, restore; target must uniquely match a visible window.
 5. `open_website`: defer until URL policy and browser foreground behavior are unified with the executor. Do not let the model choose arbitrary schemes or local/network destinations.
 
@@ -65,7 +65,7 @@ Each action needs a typed precondition, native operation and postcondition. If a
 
 ## Cancellation
 
-Cancellation is cooperative between native actions. It can prevent subsequent actions and new recording, but cannot guarantee rollback of an API call already in progress or an external side effect already accepted by another application.
+A native cancel command and front-end stop-session hook are implemented. Cancellation is cooperative between native actions. It can prevent subsequent actions and new recording, but cannot guarantee rollback of an API call already in progress or an external side effect already accepted by another application.
 
 ## Tests required
 
