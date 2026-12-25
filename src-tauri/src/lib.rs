@@ -692,7 +692,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 }
                 ensure_wechat_text_focus()?;
                 enigo.text(message).map_err(|e| format!("无法输入微信消息：{e}"))?;
-                ensure_wechat_foreground()?;
+                ensure_wechat_text_focus()?;
                 if send_requested {
                     let process_id = window_inspection::foreground_process_id()
                         .ok_or_else(|| "消息已输入，但无法确认微信仍处于前台，因此没有点击发送。".to_string())?;
