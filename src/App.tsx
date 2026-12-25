@@ -85,6 +85,7 @@ export default function App() {
   const voiceCommandQueueRef = useRef<Array<{ transcript: string; sessionId: number }>>([]);
   const voiceQueueRunningRef = useRef(false);
   const voiceSessionIdRef = useRef(0);
+  const voiceCommandRunIdRef = useRef(0);
 
   async function saveTencentAsrCredentials() {
     if (!tencentSecretId.trim() || !tencentSecretKey.trim() || savingTencentCredentials) return;
@@ -193,6 +194,7 @@ export default function App() {
 
   async function runVoiceCommand(transcript: string, sessionId: number) {
     if (getPlatformKind() !== "desktop" || !voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) return;
+    const commandRunId = ++voiceCommandRunIdRef.current;
     voiceExecutingRef.current = true;
     setVoiceExecuting(true);
     setTask(transcript);
@@ -210,12 +212,12 @@ export default function App() {
       setNotice(message);
       await speakVoiceFeedback(message);
     } finally {
-      if (sessionId === voiceSessionIdRef.current) {
+      if (commandRunId === voiceCommandRunIdRef.current) {
         voiceExecutingRef.current = false;
         setVoiceExecuting(false);
-        if (voiceSessionRef.current) {
+        if (sessionId === voiceSessionIdRef.current && voiceSessionRef.current) {
           setNotice("操作已处理。语音助手仍在聆听，你可以继续说下一项任务。");
-        } else {
+        } else if (!voiceSessionRef.current) {
           setListening(false);
         }
       }
@@ -287,11 +289,9 @@ export default function App() {
               const message = String(error);
               if (message.includes("暂时没有听到语音")) continue;
               if (message.includes("NotAllowedError") || message.includes("麦克风权限") || message.includes("不支持麦克风")) {
-                voiceSessionRef.current = false;
-                setVoiceSessionActive(false);
+                stopVoiceSession();
                 break;
               }
-              setNotice("云端语音识别暂时不可用，已停止本次云端会话以避免重复请求：" + message);
               stopVoiceSession();
               setNotice("云端语音识别暂时不可用，已停止本次云端会话以避免重复请求：" + message);
               break;
