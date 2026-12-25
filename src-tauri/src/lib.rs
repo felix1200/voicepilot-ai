@@ -938,9 +938,26 @@ async fn stop_local_ai_server() -> Result<bool, String> {
         .map_err(|e| format!("Local AI shutdown task failed: {e}"))?
 }
 
+fn contains_multiple_app_groups(transcript: &str) -> bool {
+    let app_groups = [
+        ["浏览器", "网页", "网站", "chrome", "谷歌浏览器", "edge", "微软浏览器"].as_slice(),
+        ["微信", "wechat"].as_slice(),
+        ["excel", "表格", "工作簿"].as_slice(),
+        ["word", "文字处理"].as_slice(),
+        ["记事本", "notepad"].as_slice(),
+        ["powerpoint", "幻灯片"].as_slice(),
+        ["outlook", "邮件客户端"].as_slice(),
+    ];
+    let normalized = transcript.to_lowercase();
+    app_groups.iter().filter(|group| group.iter().any(|term| normalized.contains(term))).count() > 1
+}
+
 #[tauri::command]
 async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_executor::AgentExecutionResult, String> {
     let task = task.trim().to_string();
+    if contains_multiple_app_groups(&task) {
+        return Err("目前还不能安全地连续操作多个软件。本次跨应用任务没有执行，请先分别说出每个软件中的单独操作。".into());
+    }
     if task.is_empty() || task.chars().count() > 2000 {
         return Err("请说出 1 到 2000 个字符的具体任务。".into());
     }
@@ -1330,5 +1347,23 @@ mod tests {
     fn empty_plans_are_rejected() {
         let plan = TaskPlan { summary: "Summary".into(), steps: vec![] };
         assert!(validate_plan(plan).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod cross_app_guard_tests {
+    use super::contains_multiple_app_groups;
+
+    #[test]
+    fn blocks_requests_that_name_multiple_supported_apps() {
+        assert!(contains_multiple_app_groups("先用浏览器搜索，再把结果填入 Excel"));
+        assert!(contains_multiple_app_groups("打开微信，然后在 Word 写一份总结"));
+    }
+
+    #[test]
+    fn allows_single_app_requests_and_general_discussion() {
+        assert!(!contains_multiple_app_groups("打开 Excel 并填写今天的日期"));
+        assert!(!contains_multiple_app_groups("帮我解释一下浏览器和 Excel 有什么区别"));
     }
 }
