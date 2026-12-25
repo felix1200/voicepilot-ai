@@ -102,16 +102,8 @@ pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
 }
 
 
-pub fn is_low_risk_button_label(name: &str) -> bool {
-    matches!(
-        name.trim().to_lowercase().as_str(),
-        "搜索" | "查找" | "刷新" | "展开" | "折叠" | "保存" |
-        "search" | "find" | "refresh" | "expand" | "collapse" | "save"
-    )
-}
-
 #[cfg(target_os = "windows")]
-fn click_confirmed_button_on_com_thread(process_id: u32, query: String) -> Result<(), String> {
+fn click_named_button_on_com_thread(process_id: u32, query: String) -> Result<(), String> {
     use uiautomation::types::ControlType;
     use uiautomation::UIAutomation;
 
@@ -149,14 +141,13 @@ fn click_confirmed_button_on_com_thread(process_id: u32, query: String) -> Resul
 }
 
 #[cfg(target_os = "windows")]
-pub fn click_confirmed_safe_button(process_id: u32, query: String) -> Result<(), String> {
+pub fn click_named_button(process_id: u32, query: String) -> Result<(), String> {
     if process_id == 0 {
         return Err("无法确认当前活动应用的进程。".into());
     }
     let query = normalize_control_query(&query)?;
-    // The caller must use an explicit spoken confirmation phrase for this action.
-    // Any uniquely named, visible, enabled button can be considered; the foreground
-    // process and exact-name checks below still prevent ambiguous cross-window clicks.
+    // Any uniquely named, visible, enabled button can be clicked by a direct voice command.
+    // The foreground process and exact-name checks below prevent ambiguous cross-window clicks.
     std::thread::spawn(move || click_confirmed_button_on_com_thread(process_id, query))
         .join()
         .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
@@ -215,16 +206,6 @@ pub fn find_named_controls(_process_id: u32, _query: String) -> Result<Vec<Contr
 #[cfg(test)]
 mod tests {
     use super::limit_text;
-
-    #[test]
-    fn low_risk_buttons_can_be_clicked_without_extra_confirmation() {
-        assert!(super::is_low_risk_button_label("搜索"));
-        assert!(super::is_low_risk_button_label("Refresh"));
-        assert!(!super::is_low_risk_button_label("发送"));
-        assert!(super::is_low_risk_button_label("保存"));
-        assert!(super::is_low_risk_button_label("Save"));
-        assert!(!super::is_low_risk_button_label("Submit"));
-    }
 
     #[test]
     fn control_query_is_trimmed_and_length_bounded() {
