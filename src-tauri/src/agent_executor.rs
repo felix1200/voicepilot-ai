@@ -11,7 +11,7 @@ pub struct AgentActionPlan {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum AgentAction {
     FocusControl {
         control_name: String,
@@ -146,6 +146,14 @@ pub fn execute_plan(
                 AgentActionOutcome { action_type: "type_into_focused_control".into(), message, verified: false }
             }
         };
+        if cancelled.load(Ordering::SeqCst) {
+            return Err(format!("任务已停止；已完成 {} 个动作。", outcomes.len()));
+        }
+        if window_inspection::foreground_process_id() != Some(expected_process_id)
+            || window_inspection::foreground_process_name().as_deref() != Some(expected_process_name.as_str())
+        {
+            return Err(format!("第 {} 步执行后活动窗口发生变化；已完成 {} 个动作，后续操作已停止。", index + 1, outcomes.len() + 1));
+        }
         outcomes.push(outcome);
     }
 
