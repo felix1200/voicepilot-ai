@@ -288,3 +288,9 @@ These checks reduce accidental input into the wrong application, but they are no
 Do not describe the current build as full browser/WeChat/Excel automation. The next implementation milestone is semantic UI Automation discovery and target verification, followed by application-specific Excel automation.
 
 The first semantic UI Automation slice is also present: VoicePilot can read the currently focused control's accessible name, localized control type, automation ID, class name, process ID, enabled/offscreen state, keyboard-focus state, and password-field flag. Password-field names are redacted, and control values are not read. This bounded metadata is supplied to local task planning as untrusted observational context, and the user can ask what control currently has focus. VoicePilot also gathers up to 60 visible, named controls from the focused app using a shallow process-scoped UI Automation search. It does not yet traverse the full control tree or invoke UI Automation action patterns.
+
+### 12.1 Named-control discovery milestone
+
+The Windows desktop command path now supports a read-only voice request such as "查找按钮 保存". It scopes the search to the process owning the current foreground window, searches a bounded UI Automation control tree, and returns up to ten visible, enabled candidates with their accessible names, control types, and automation IDs. The user is told that discovery does not click or activate anything.
+
+This is deliberately a target-resolution stage, not an execution feature. Duplicate names remain separate candidates; no first-match auto-click is performed. Control values are not read. The crate's control-pattern support is enabled for the next implementation stage, but no Invoke/Value/Selection action is exposed to the model yet.
