@@ -354,7 +354,15 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             let process_id = window_inspection::foreground_process_id()
                 .ok_or_else(|| "无法确认当前活动窗口，请先切换到目标应用。".to_string())?;
             ui_automation::click_named_control(process_id, query.clone(), control_type.clone())?;
-            return Ok(format!("已向当前应用中唯一匹配的“{query}”控件发送点击操作（类型：{control_type}）。后续页面状态尚未验证。"));
+            let action = match control_type.as_str() {
+                "edit" => "聚焦输入框",
+                "checkbox" => "切换复选状态",
+                "combobox" => "展开下拉框",
+                "menuitem" => "调用菜单项",
+                "hyperlink" => "打开链接",
+                _ => "调用按钮",
+            };
+            return Ok(format!("已对当前活动应用中唯一匹配的“{query}”控件执行{action}操作。界面后续变化尚未复核。"));
         }
 
         if (lower.contains("查找") && (lower.contains("控件") || lower.contains("按钮")))
