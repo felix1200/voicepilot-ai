@@ -226,9 +226,7 @@ export default function App() {
       if (commandRunId === voiceCommandRunIdRef.current) {
         voiceExecutingRef.current = false;
         setVoiceExecuting(false);
-        if (sessionId === voiceSessionIdRef.current && voiceSessionRef.current) {
-          setNotice("操作已处理。语音助手仍在聆听，你可以继续说下一项任务。");
-        } else if (!voiceSessionRef.current) {
+        if (!voiceSessionRef.current) {
           setListening(false);
         }
       }
