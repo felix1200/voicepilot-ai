@@ -1,6 +1,6 @@
 //! Local model provider boundary. Desktop commands depend on this adapter,
-//! not on runtime URLs or wire formats. The initial adapter preserves the
-//! existing Ollama behavior; managed llama.cpp can replace it behind this seam.
+//! not on runtime URLs or wire formats. The managed llama.cpp provider powers
+//! desktop task planning; Ollama remains a legacy optional image-analysis adapter.
 
 use reqwest::Client;
 use serde::Deserialize;
