@@ -148,13 +148,13 @@ pub fn click_named_button(process_id: u32, query: String) -> Result<(), String> 
     let query = normalize_control_query(&query)?;
     // Any uniquely named, visible, enabled button can be clicked by a direct voice command.
     // The foreground process and exact-name checks below prevent ambiguous cross-window clicks.
-    std::thread::spawn(move || click_confirmed_button_on_com_thread(process_id, query))
+    std::thread::spawn(move || click_named_button_on_com_thread(process_id, query))
         .join()
         .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn click_confirmed_safe_button(_process_id: u32, _query: String) -> Result<(), String> {
+pub fn click_named_button(_process_id: u32, _query: String) -> Result<(), String> {
     Err("控件操作仅支持 Windows 桌面版。".into())
 }
 
