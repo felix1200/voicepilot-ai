@@ -589,11 +589,11 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
 
         // Direct spoken keyboard keys: useful for hands-free navigation and form completion.
         // Bind each keypress to the exact foreground process observed before execution.
-        let direct_key = if lower == "回车" || lower == "按回车" || lower == "确认" {
+        let direct_key = if lower == "回车" || lower == "按回车" || lower == "按下回车" {
             Some((Key::Return, "已按下回车键。"))
         } else if lower == "制表键" || lower == "按 tab" || lower == "下一个输入框" {
             Some((Key::Tab, "已切换到下一个控件。"))
-        } else if lower == "退出" || lower == "按 esc" || lower == "按 escape" {
+        } else if lower == "按 esc" || lower == "按 escape" || lower == "按退出键" {
             Some((Key::Escape, "已按下退出键。"))
         } else if lower == "退格" || lower == "删除前一个字符" {
             Some((Key::Backspace, "已删除光标前一个字符。"))
