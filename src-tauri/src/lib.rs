@@ -296,7 +296,7 @@ fn spoken_control_click_target(spoken: &str) -> Option<(String, String)> {
     ];
     let (suffix, kind) = kinds.iter()
         .find(|(suffix, _)| remainder.ends_with(*suffix))?;
-    let query = remainder.strip_suffix(suffix)?.trim();
+    let query = remainder.strip_suffix(*suffix)?.trim();
 
     if query.is_empty() || query.chars().count() > 80
         || query.contains("然后") || query.contains("再")
