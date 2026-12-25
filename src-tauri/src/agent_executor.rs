@@ -43,6 +43,22 @@ pub struct AgentExecutionResult {
     pub message: String,
 }
 
+fn explicitly_authorized_sensitive_control(control_name: &str, user_task: &str) -> bool {
+    let name = control_name.to_ascii_lowercase();
+    let task = user_task.to_ascii_lowercase();
+    let checks: [(&[&str], &[&str]); 5] = [
+        (&["发送", "send"], &["发送", "send", "发给", "发消息"]),
+        (&["删除", "delete", "remove", "trash"], &["删除", "移除", "delete", "remove"]),
+        (&["提交", "submit"], &["提交", "submit"]),
+        (&["保存", "save"], &["保存", "save"]),
+        (&["支付", "付款", "pay", "purchase", "buy"], &["支付", "付款", "购买", "pay", "purchase", "buy"]),
+    ];
+    checks.iter().all(|(control_terms, task_terms)| {
+        !control_terms.iter().any(|term| name.contains(term))
+            || task_terms.iter().any(|term| task.contains(term))
+    })
+}
+
 pub fn validate_agent_plan(mut plan: AgentActionPlan) -> Result<AgentActionPlan, String> {
     if plan.schema_version != 1 {
         return Err("本地模型返回了不支持的动作计划版本。".into());
@@ -92,6 +108,7 @@ pub fn validate_agent_plan(mut plan: AgentActionPlan) -> Result<AgentActionPlan,
 #[cfg(target_os = "windows")]
 pub fn execute_plan(
     plan: AgentActionPlan,
+    user_task: String,
     expected_process_id: u32,
     expected_process_name: String,
     cancelled: &AtomicBool,
@@ -124,6 +141,9 @@ pub fn execute_plan(
                 AgentActionOutcome { action_type: "focus_control".into(), message, verified: true }
             }
             AgentAction::ClickControl { control_name, control_type } => {
+                if !explicitly_authorized_sensitive_control(control_name, &user_task) {
+                    return Err(format!("任务没有明确要求执行“{}”操作，因此已停止，未点击该控件。", control_name));
+                }
                 let message = ui_automation::click_named_control(
                     expected_process_id, control_name.clone(), control_type.clone()
                 )?;
@@ -173,6 +193,7 @@ pub fn execute_plan(
 #[cfg(not(target_os = "windows"))]
 pub fn execute_plan(
     _plan: AgentActionPlan,
+    _user_task: String,
     _expected_process_id: u32,
     _expected_process_name: String,
     _cancelled: &AtomicBool,
