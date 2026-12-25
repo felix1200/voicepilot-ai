@@ -196,55 +196,164 @@ fn evaluate_action_proposal(proposal: ActionProposal) -> Result<PolicyDecision, 
 
 
 
-/// Executes only a small, explicit allowlist of low-risk desktop voice actions.
-/// The model is never allowed to provide an executable path or shell command.
+/// Voice-first actions for the three priority workflows. Never executes shell commands.
 #[tauri::command]
 fn execute_voice_command(transcript: String) -> Result<String, String> {
     let spoken = transcript.trim();
     if spoken.is_empty() || spoken.chars().count() > 2000 {
-        return Err("Please say a short desktop command (up to 2,000 characters).".into());
+        return Err("请说一个简短的操作指令（最多 2000 个字符）。".into());
     }
-    let normalized = spoken.to_lowercase();
-    let app: Option<(&str, &str)> = if normalized.contains("记事本") || normalized.contains("notepad") {
-        Some(("notepad.exe", "Notepad"))
-    } else if normalized.contains("计算器") || normalized.contains("calculator") || normalized.contains("calc") {
-        Some(("calc.exe", "Calculator"))
-    } else if normalized.contains("画图") || normalized.contains("paint") {
-        Some(("mspaint.exe", "Paint"))
-    } else if normalized.contains("文件资源管理器") || normalized.contains("资源管理器") || normalized.contains("file explorer") || normalized.contains("explorer") {
-        Some(("explorer.exe", "File Explorer"))
-    } else {
-        None
-    }.ok_or_else(|| "This first release supports Notepad, Calculator, Paint, and File Explorer. Try: “打开记事本并输入……”".to_string())?;
-
-    let markers = ["并输入", "然后输入", "输入", "and type", "then type", "type"];
-    let typed = markers.iter().find_map(|marker| {
-        spoken.find(marker).map(|index| spoken[index + marker.len()..].trim().trim_matches([' ', '，', ',', '。', '.']).to_string())
-    }).filter(|value| !value.is_empty());
-
-    if typed.is_some() && app.0 != "notepad.exe" {
-        return Err("For safety, voice typing is enabled only in Notepad in this first release. Open Notepad and dictate your text.".into());
-    }
+    let lower = spoken.to_lowercase();
 
     #[cfg(target_os = "windows")]
     {
-        use std::{process::Command, thread, time::Duration};
-        Command::new(app.0).spawn().map_err(|e| format!("Could not open {}: {e}", app.1))?;
-        if let Some(text) = typed {
-            thread::sleep(Duration::from_millis(900));
-            let mut enigo = enigo::Enigo::new(&enigo::Settings::default())
-                .map_err(|e| format!("Keyboard control could not start: {e}"))?;
-            enigo::Keyboard::text(&mut enigo, &text)
-                .map_err(|e| format!("Could not type the dictated text: {e}"))?;
-            Ok(format!("Opened Notepad and typed {} characters.", text.chars().count()))
-        } else {
-            Ok(format!("Opened {}.", app.1))
+        use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+        use std::{thread, time::Duration};
+
+        let mut enigo = Enigo::new(&Settings::default())
+            .map_err(|e| format!("键盘控制初始化失败：{e}"))?;
+
+        fn shortcut(enigo: &mut Enigo, key: Key) -> Result<(), String> {
+            enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
+            let result = enigo.key(key, Direction::Click).map_err(|e| e.to_string());
+            let release = enigo.key(Key::Control, Direction::Release).map_err(|e| e.to_string());
+            result?;
+            release?;
+            Ok(())
         }
+
+        // Browser: open a URL or search phrase without asking the user to type it.
+        if lower.contains("浏览器") || lower.contains("网页") || lower.contains("网站")
+            || lower.contains("搜索") || lower.contains("打开网址")
+        {
+            if lower.contains("新建标签") || lower.contains("新标签") {
+                shortcut(&mut enigo, Key::T)?;
+                return Ok("已新建浏览器标签页。".into());
+            }
+            if lower.contains("关闭标签") {
+                shortcut(&mut enigo, Key::W)?;
+                return Ok("已关闭当前标签页。".into());
+            }
+            if lower.contains("下一个标签") || lower.contains("切换标签") {
+                enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
+                enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string())?;
+                enigo.key(Key::Control, Direction::Release).map_err(|e| e.to_string())?;
+                return Ok("已切换到下一个标签页。".into());
+            }
+            if lower.contains("向下滚动") || lower.contains("往下翻") {
+                enigo.key(Key::PageDown, Direction::Click).map_err(|e| e.to_string())?;
+                return Ok("网页已向下滚动。".into());
+            }
+            if lower.contains("向上滚动") || lower.contains("往上翻") {
+                enigo.key(Key::PageUp, Direction::Click).map_err(|e| e.to_string())?;
+                return Ok("网页已向上滚动。".into());
+            }
+            if lower.contains("返回上一页") || lower.contains("浏览器后退") {
+                enigo.key(Key::Alt, Direction::Press).map_err(|e| e.to_string())?;
+                enigo.key(Key::LeftArrow, Direction::Click).map_err(|e| e.to_string())?;
+                enigo.key(Key::Alt, Direction::Release).map_err(|e| e.to_string())?;
+                return Ok("已返回上一页。".into());
+            }
+            if lower.contains("刷新网页") || lower.contains("刷新页面") {
+                enigo.key(Key::F5, Direction::Click).map_err(|e| e.to_string())?;
+                return Ok("已刷新网页。".into());
+            }
+
+            let query = ["搜索网页", "搜索", "打开网页", "打开网站", "打开网址", "浏览器打开"]
+                .iter().find_map(|marker| spoken.find(marker).map(|i| spoken[i + marker.len()..].trim()))
+                .unwrap_or("");
+            if query.is_empty() {
+                return Err("可以说：打开 https://example.com，或搜索人工智能新闻。".into());
+            }
+            let target = if query.starts_with("https://") || query.starts_with("http://") {
+                validate_public_web_url(query)?.to_string()
+            } else if query.contains('.') && !query.contains(' ') && !query.contains('，') {
+                validate_public_web_url(&format!("https://{query}"))?.to_string()
+            } else {
+                let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+                format!("https://www.bing.com/search?q={encoded}")
+            };
+            open::that_detached(&target).map_err(|e| format!("无法打开浏览器：{e}"))?;
+            return Ok(if target.contains("bing.com/search") {
+                format!("已在浏览器中搜索：{query}")
+            } else {
+                format!("已打开网页：{target}")
+            });
+        }
+
+        // WeChat: launch and prepare a message draft; never send without a recipient review.
+        if lower.contains("微信") || lower.contains("wechat") {
+            open::that_detached("weixin://").map_err(|e| format!("无法启动微信：{e}"))?;
+            thread::sleep(Duration::from_millis(1800));
+            let recipient = ["给微信", "微信给", "给联系人", "发给"]
+                .iter().find_map(|marker| spoken.find(marker).map(|i| {
+                    let rest = spoken[i + marker.len()..].trim();
+                    rest.split("发消息").next().unwrap_or(rest)
+                        .split("发送消息").next().unwrap_or(rest).trim()
+                })).unwrap_or("");
+            let message = ["发消息", "发送消息", "说", "输入"]
+                .iter().find_map(|marker| spoken.find(marker).map(|i| spoken[i + marker.len()..].trim()))
+                .unwrap_or("");
+            if !recipient.is_empty() && !message.is_empty() {
+                shortcut(&mut enigo, Key::F)?;
+                thread::sleep(Duration::from_millis(300));
+                enigo.text(recipient).map_err(|e| format!("无法输入微信联系人：{e}"))?;
+                enigo.key(Key::Return, Direction::Click).map_err(|e| e.to_string())?;
+                thread::sleep(Duration::from_millis(900));
+                enigo.text(message).map_err(|e| format!("无法输入微信消息：{e}"))?;
+                return Ok(format!("已为“{recipient}”准备好微信消息草稿。请核对聊天对象后再发送；VoicePilot 不会自动发送。"));
+            }
+            return Ok("已打开微信。你可以继续说“微信给联系人姓名发消息消息内容”，我会填写草稿但不会自动发送。".into());
+        }
+
+        // Excel: launch workbook app and fill the active row with spoken values.
+        if lower.contains("excel") || lower.contains("表格") || lower.contains("工作簿") || lower.contains("记录数据") {
+            open::that_detached("ms-excel:").map_err(|e| format!("无法启动 Excel：{e}"))?;
+            thread::sleep(Duration::from_millis(2200));
+            let data = ["记录数据", "记录", "录入", "填写", "输入", "excel"]
+                .iter().filter_map(|marker| spoken.find(marker).map(|i| &spoken[i + marker.len()..]))
+                .map(str::trim).find(|value| !value.is_empty()).unwrap_or("");
+            if data.is_empty() {
+                return Ok("已启动 Excel。请说“Excel记录 日期，项目，数量，备注”，我会从当前选中单元格开始填写。".into());
+            }
+            let values: Vec<&str> = data.split(|c| c == '，' || c == ',' || c == '、' || c == ';' || c == '；')
+                .map(str::trim).filter(|v| !v.is_empty()).collect();
+            if values.is_empty() {
+                return Err("没有识别到要写入 Excel 的数据。".into());
+            }
+            for (index, value) in values.iter().enumerate() {
+                enigo.text(value).map_err(|e| format!("Excel 单元格输入失败：{e}"))?;
+                if index + 1 < values.len() {
+                    enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string())?;
+                }
+            }
+            return Ok(format!("已向 Excel 当前行填写 {} 个单元格。请检查后保存；VoicePilot 不会覆盖或删除工作簿。", values.len()));
+        }
+
+        // Small compatibility fallback from the previous preview.
+        let app = if lower.contains("记事本") || lower.contains("notepad") {
+            Some(("notepad.exe", "记事本"))
+        } else if lower.contains("计算器") || lower.contains("calculator") {
+            Some(("calc.exe", "计算器"))
+        } else if lower.contains("画图") || lower.contains("paint") {
+            Some(("mspaint.exe", "画图"))
+        } else if lower.contains("文件资源管理器") || lower.contains("资源管理器") || lower.contains("explorer") {
+            Some(("explorer.exe", "文件资源管理器"))
+        } else { None }.ok_or_else(|| "初版优先支持浏览网页、微信聊天草稿和 Excel 数据记录。".to_string())?;
+        std::process::Command::new(app.0).spawn().map_err(|e| format!("无法打开{}：{e}", app.1))?;
+        let text = ["并输入", "然后输入", "输入"].iter()
+            .find_map(|marker| spoken.find(marker).map(|i| spoken[i + marker.len()..].trim()))
+            .unwrap_or("");
+        if !text.is_empty() && app.0 == "notepad.exe" {
+            thread::sleep(Duration::from_millis(800));
+            enigo.text(text).map_err(|e| format!("无法输入文本：{e}"))?;
+        }
+        Ok(format!("已打开{}。", app.1))
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = app;
-        Err("Direct desktop control is currently supported in the Windows app only.".into())
+        let _ = lower;
+        Err("桌面语音控制目前仅支持 Windows 版本。".into())
     }
 }
 

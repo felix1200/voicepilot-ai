@@ -342,10 +342,10 @@ export default function App() {
           <div className="content">
             <div className="kicker">—　YOUR DESKTOP, IN YOUR CONTROL</div>
             <h1>What would you like<br/>to get <em>done?</em></h1>
-            <p className="intro">Speak naturally. VoicePilot can open a few common Windows apps and dictate into Notepad; unsupported actions are skipped safely.</p>
+            <p className="intro">Speak naturally. Priorities: browser navigation and search, WeChat message drafts, and Excel data entry. VoicePilot avoids typing and mouse work wherever safe.</p>
             {getPlatformKind() === "desktop" && (
               <section className="safe-action-panel">
-                <div><small>VOICE-FIRST DESKTOP CONTROL</small><b>Say it. Let your PC do it.</b><p>Try: “打开记事本并输入今天的工作计划”。Supported now: Notepad dictation, Calculator, Paint, and File Explorer. No shell commands or arbitrary app paths.</p></div>
+                <div><small>VOICE-FIRST DESKTOP CONTROL</small><b>Say it. Let your PC do it.</b><p>优先试试：“搜索今天的 AI 新闻”、“微信给张三发消息下午三点开会”、“Excel记录 日期，项目，数量，备注”。微信只填写草稿，不会自动发送；Excel 从当前选中单元格开始填写。</p></div>
                 <div className="safe-action-controls">
                   <input type="url" value={websiteUrl} onChange={event => setWebsiteUrl(event.target.value)} onKeyDown={event => { if (event.key === "Enter") void openWebsite(); }} placeholder="https://example.com" aria-label="Website address" />
                   <button className="send" disabled={!websiteUrl.trim() || openingWebsite} onClick={() => void openWebsite()}>{openingWebsite ? "Opening…" : "Review & open ↗"}</button>
@@ -356,7 +356,7 @@ export default function App() {
               <textarea value={task} onChange={e => setTask(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void createPlan(); } }} placeholder="Describe a task… e.g. Help me organize a project checklist" aria-label="Describe a task"/>
               <footer><small>↵ Generate a plan · Shift + ↵ New line</small><div><select aria-label="Voice input language" value={voiceLanguage} onChange={e => setVoiceLanguage(e.target.value as typeof voiceLanguage)} disabled={listening}><option value="en-US">Voice · English</option><option value="zh-CN">语音 · 中文</option></select><button className={listening ? "voice listening" : "voice"} onClick={toggleVoiceInput} aria-pressed={listening}>{listening ? "■ Stop listening" : voiceExecuting ? "Working…" : "◉ Speak & execute"}</button><button className="save-task" disabled={!task.trim() || saving || planning} onClick={() => void submit()}>{saving ? "Saving…" : "Save task"}</button><button className="send" disabled={!task.trim() || saving || planning} onClick={() => void createPlan()}>{planning ? "Planning…" : "Plan with local AI　↗"}</button></div></footer>
             </div>
-            <p className="voice-privacy">Voice recognition availability depends on the Windows WebView speech service; it may process audio online. This first release executes only a fixed low-risk app allowlist. Notepad dictation is typed locally; no shell commands are accepted.</p>
+            <p className="voice-privacy">语音识别当前依赖 Windows WebView 语音服务，可能联网处理音频。浏览器、微信草稿和 Excel 输入通过本机键盘控制；微信消息不会自动发送，不执行 Shell 命令。</p>
             {notice && <p className="notice" role="status">{notice}</p>}
             {plan && <section className="plan-panel" aria-live="polite"><div className="plan-heading"><div><small>LOCAL AI · DRAFT PLAN</small><h2>{plan.summary}</h2></div><span>REVIEW ONLY</span></div><ol>{plan.steps.map((step, index) => <li key={index}><b>{step.title}</b><p>{step.detail}</p></li>)}</ol><p className="plan-safety">This is a suggestion only. VoicePilot has not opened apps, read files, run commands, or changed your device.</p></section>}
             <p className="trust">⌑　Task planning runs locally through the managed llama.cpp engine. Your task stays on this device.</p>
