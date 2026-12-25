@@ -78,6 +78,10 @@ fn store_credentials(_: &TencentCredentials) -> Result<(), String> { Err("腾讯
 #[cfg(not(target_os = "windows"))]
 fn load_credentials() -> Result<TencentCredentials, String> { Err("腾讯云语音识别目前仅支持 Windows 桌面版。".into()) }
 
+pub fn has_credentials() -> bool {
+    load_credentials().is_ok()
+}
+
 pub fn save_credentials(secret_id: String, secret_key: String) -> Result<String, String> {
     let credentials = TencentCredentials { secret_id: secret_id.trim().into(), secret_key: secret_key.trim().into() };
     if credentials.secret_id.len() < 8 || credentials.secret_id.len() > 128
