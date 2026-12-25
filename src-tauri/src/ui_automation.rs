@@ -137,8 +137,13 @@ fn click_confirmed_button_on_com_thread(process_id: u32, query: String) -> Resul
     if !is_low_risk_button_label(&actual_name) {
         return Err("这个按钮不在当前允许自动操作的低风险范围内。发送、提交、删除、支付、保存等操作暂不开放。".into());
     }
-    if target.get_process_id().unwrap_or_default() != process_id {
-        return Err("按钮所属应用已变化，本次操作已取消。".into());
+    if target.get_process_id().unwrap_or_default() != process_id
+        || crate::window_inspection::foreground_process_id() != Some(process_id)
+    {
+        return Err("按钮所属应用或当前活动窗口已变化，本次操作已取消。".into());
+    }
+    if !target.is_enabled().unwrap_or(false) || target.is_offscreen().unwrap_or(true) {
+        return Err("按钮状态已变化或不再可见，本次操作已取消。".into());
     }
     target.click().map_err(|_| "Windows 未能点击该按钮；没有确认操作结果。".to_string())
 }
