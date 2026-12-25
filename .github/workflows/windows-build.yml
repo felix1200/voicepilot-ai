@@ -4,11 +4,12 @@ concurrency:
   group: voicepilot-windows-${{ github.ref }}
   cancel-in-progress: true
 
+# Save cloud runner time: build on demand or when a release tag is pushed.
+# Ordinary commits to main do not start a Windows cloud build.
 on:
   push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+    tags:
+      - "v*"
   workflow_dispatch:
 
 jobs:
