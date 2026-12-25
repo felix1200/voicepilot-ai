@@ -273,3 +273,16 @@ A release is not considered a usable desktop-agent milestone until all of the fo
 8. If an operation fails, the agent reports the failure accurately and does not fabricate completion.
 
 CI compilation success is necessary but does not substitute for these real-device acceptance tests.
+
+## 12. Current implementation status — 2026-12-24
+
+The Windows MVP now enumerates visible titled windows and records each window's title, process ID, process executable name, and foreground status. Before sending keyboard shortcuts for browser tab/scroll/navigation actions, VoicePilot checks that a supported browser is the foreground process. Before typing into WeChat, Excel, or Notepad, it waits briefly for the expected application process to become foreground; if focus cannot be verified, it stops without typing.
+
+These checks reduce accidental input into the wrong application, but they are not full UI Automation. Current limitations remain:
+- Window titles and process names do not reveal the controls, links, cells, or contact identities inside an application.
+- Browser, WeChat, Excel, and Notepad text entry still uses keyboard simulation.
+- WeChat recipient identity is not yet independently verified; message sending remains disabled.
+- Excel still starts from the active selection and does not yet locate headers, save, or read back values.
+- Action outcomes are not yet verified through accessibility trees or application APIs.
+
+Do not describe the current build as full browser/WeChat/Excel automation. The next implementation milestone is semantic UI Automation discovery and target verification, followed by application-specific Excel automation.
