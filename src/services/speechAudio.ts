@@ -71,10 +71,13 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 /** Capture one user-requested clip. Microphone tracks are always stopped before resolving. */
-export async function recordSpeechWav(maxDurationMs = MAX_RECORDING_MS): Promise<SpeechWav> {
+export async function recordSpeechWav(options: { maxDurationMs?: number; signal?: AbortSignal } = {}): Promise<SpeechWav> {
+  const maxDurationMs = options.maxDurationMs ?? MAX_RECORDING_MS;
+  const signal = options.signal;
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error("当前系统不支持麦克风录音。");
   }
+  if (signal?.aborted) throw new Error("录音已取消。");
   if (!Number.isFinite(maxDurationMs) || maxDurationMs < 1000 || maxDurationMs > MAX_RECORDING_MS) {
     throw new Error("录音时长必须在 1 到 30 秒之间。");
   }
@@ -95,8 +98,16 @@ export async function recordSpeechWav(maxDurationMs = MAX_RECORDING_MS): Promise
     });
 
     recorder.start(250);
-    await new Promise<void>(resolve => window.setTimeout(resolve, maxDurationMs));
+    let stopTimer = 0;
+    const stopRequested = new Promise<void>(resolve => {
+      stopTimer = window.setTimeout(resolve, maxDurationMs);
+      signal?.addEventListener("abort", resolve, { once: true });
+    });
+    await stopRequested;
+    window.clearTimeout(stopTimer);
+    signal?.removeEventListener("abort", () => undefined);
     if (recorder.state !== "inactive") recorder.stop();
+    if (signal?.aborted) throw new Error("录音已取消。");
     const blob = await recorded;
     if (blob.size === 0) throw new Error("没有录到有效语音，请重试。");
 
