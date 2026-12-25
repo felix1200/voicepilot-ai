@@ -71,7 +71,11 @@ export default function App() {
   const [listening, setListening] = useState(false);
   const [voiceExecuting, setVoiceExecuting] = useState(false);
   const [voiceLanguage, setVoiceLanguage] = useState<"en-US" | "zh-CN">("zh-CN");
+  const [voiceSessionActive, setVoiceSessionActive] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const voiceSessionRef = useRef(false);
+  const voiceExecutingRef = useRef(false);
+  const restartTimerRef = useRef<number | null>(null);
 
   async function refreshHistory() {
     try {
@@ -134,7 +138,8 @@ export default function App() {
 
 
   async function runVoiceCommand(transcript: string) {
-    if (voiceExecuting || getPlatformKind() !== "desktop") return;
+    if (voiceExecutingRef.current || getPlatformKind() !== "desktop") return;
+    voiceExecutingRef.current = true;
     setVoiceExecuting(true);
     setTask(transcript);
     setNotice("已听到：“" + transcript + "”。正在执行允许的电脑操作…");
@@ -150,33 +155,79 @@ export default function App() {
       setNotice(message);
       if ("speechSynthesis" in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(message));
     } finally {
+      voiceExecutingRef.current = false;
       setVoiceExecuting(false);
-      setListening(false);
+      if (voiceSessionRef.current) {
+        setNotice("操作已处理。语音助手仍在聆听，你可以继续说下一项任务。");
+      } else {
+        setListening(false);
+      }
     }
   }
 
+  function stopVoiceSession() {
+    voiceSessionRef.current = false;
+    setVoiceSessionActive(false);
+    if (restartTimerRef.current !== null) {
+      window.clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+    recognitionRef.current?.stop();
+    setListening(false);
+    setNotice("语音助手已停止聆听。");
+  }
+
   function toggleVoiceInput() {
-    if (listening) { recognitionRef.current?.stop(); return; }
+    if (voiceSessionRef.current) { stopVoiceSession(); return; }
     const speechWindow = window as unknown as { SpeechRecognition?: SpeechRecognitionConstructor; webkitSpeechRecognition?: SpeechRecognitionConstructor; };
     const SpeechRecognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
     if (!SpeechRecognition) { setNotice("当前环境暂不支持语音识别。你可以按 Win + H 使用 Windows 语音输入，或改用支持语音的浏览器版本。"); return; }
     try {
+      voiceSessionRef.current = true;
+      setVoiceSessionActive(true);
       const recognition = new SpeechRecognition();
-      recognition.lang = voiceLanguage; recognition.continuous = false; recognition.interimResults = false;
+      recognition.lang = voiceLanguage; recognition.continuous = true; recognition.interimResults = false;
       recognition.onresult = (event) => {
         const transcript = Array.from(event.results).slice(event.resultIndex).map((result) => result[0]?.transcript ?? "").join(" ").trim();
         if (transcript) { void runVoiceCommand(transcript); }
       };
       recognition.onerror = (event) => {
-        const messages: Record<string, string> = { "not-allowed": "Microphone access was blocked. Allow microphone access in Windows settings and try again.", "no-speech": "No speech was detected. Please try again.", "audio-capture": "No microphone was found. Connect a microphone and try again.", "network": "The speech service is unavailable. Check your internet connection or use Windows voice typing (Win + H)." };
-        setNotice(messages[event.error] ?? ("Voice input failed: " + event.error + ". You can still type your task.")); setListening(false);
+        const messages: Record<string, string> = { "not-allowed": "麦克风权限被拒绝。请在 Windows 设置中允许麦克风访问。", "no-speech": "暂时没有听到语音，仍会继续聆听。", "audio-capture": "没有检测到麦克风，请连接麦克风后重试。", "network": "语音识别服务暂不可用，请检查网络。" };
+        setNotice(messages[event.error] ?? ("语音识别出现问题：" + event.error));
+        if (["not-allowed", "audio-capture", "service-not-allowed"].includes(event.error)) {
+          voiceSessionRef.current = false;
+          setVoiceSessionActive(false);
+          setListening(false);
+        }
       };
-      recognition.onend = () => setListening(false); recognitionRef.current = recognition;
-      setNotice("正在聆听，请直接说出你想让电脑完成的任务。");
+      recognition.onend = () => {
+        if (!voiceSessionRef.current) { setListening(false); return; }
+        if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+        restartTimerRef.current = window.setTimeout(() => {
+          restartTimerRef.current = null;
+          if (!voiceSessionRef.current) return;
+          try {
+            recognition.start();
+            setListening(true);
+          } catch {
+            setNotice("语音服务暂时无法重新启动。请点击停止后再开始。");
+            voiceSessionRef.current = false;
+            setVoiceSessionActive(false);
+            setListening(false);
+          }
+        }, voiceExecutingRef.current ? 900 : 350);
+      };
+      recognitionRef.current = recognition;
+      setNotice("语音助手已开启。你可以连续说出多项任务；点击“停止语音助手”结束。");
       setListening(true); recognition.start();
-    } catch (error) { setListening(false); setNotice("Could not start voice input: " + String(error)); }
+    } catch (error) {
+      voiceSessionRef.current = false;
+      setVoiceSessionActive(false);
+      setListening(false);
+      setNotice("无法启动语音识别：" + String(error));
+    }
   }
-  async function openWebsite() {
+  useEffect(() => () => {\n    voiceSessionRef.current = false;\n    if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);\n    recognitionRef.current?.stop();\n  }, []);\n\n  async function openWebsite() {
     const candidate = websiteUrl.trim();
     if (!candidate || openingWebsite || getPlatformKind() !== "desktop") return;
     const confirmed = window.confirm(
@@ -354,9 +405,9 @@ export default function App() {
             )}
             <div className="composer">
               <textarea value={task} onChange={e => setTask(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void createPlan(); } }} placeholder="例如：帮我搜索今天的 AI 新闻，或把这条数据记入 Excel" aria-label="Describe a task"/>
-              <footer><small>输入任务，或点击右侧按钮开始说话</small><div><select aria-label="Voice input language" value={voiceLanguage} onChange={e => setVoiceLanguage(e.target.value as typeof voiceLanguage)} disabled={listening}><option value="en-US">Voice · English</option><option value="zh-CN">语音 · 中文</option></select><button className={listening ? "voice listening" : "voice"} onClick={toggleVoiceInput} aria-pressed={listening}>{listening ? "停止聆听" : voiceExecuting ? "正在处理…" : "🎙 开始说话"}</button><button className="save-task" disabled={!task.trim() || saving || planning} onClick={() => void submit()}>{saving ? "正在保存…" : "保存记录"}</button><button className="send" disabled={!task.trim() || saving || planning} onClick={() => void createPlan()}>{planning ? "正在理解…" : "理解任务　↗"}</button></div></footer>
+              <footer><small>输入任务，或点击右侧按钮开始说话</small><div><select aria-label="Voice input language" value={voiceLanguage} onChange={e => setVoiceLanguage(e.target.value as typeof voiceLanguage)} disabled={voiceSessionActive}><option value="en-US">Voice · English</option><option value="zh-CN">语音 · 中文</option></select><button className={listening ? "voice listening" : "voice"} onClick={toggleVoiceInput} aria-pressed={listening}>{voiceSessionActive ? "停止语音助手" : voiceExecuting ? "正在处理…" : "🎙 开始语音助手"}</button><button className="save-task" disabled={!task.trim() || saving || planning} onClick={() => void submit()}>{saving ? "正在保存…" : "保存记录"}</button><button className="send" disabled={!task.trim() || saving || planning} onClick={() => void createPlan()}>{planning ? "正在理解…" : "理解任务　↗"}</button></div></footer>
             </div>
-            <p className="voice-privacy">语音识别目前需要系统语音服务。发送消息、删除内容等重要操作仍需你确认。</p>
+            <p className="voice-privacy">启动语音助手后可连续说话，无需每次重新点击。识别能力取决于 Windows WebView 的语音服务支持；发送、删除等重要操作仍需确认。</p>
             {notice && <p className="notice" role="status">{notice}</p>}
             {plan && <section className="plan-panel" aria-live="polite"><div className="plan-heading"><div><small>任务建议</small><h2>{plan.summary}</h2></div><span>供你确认</span></div><ol>{plan.steps.map((step, index) => <li key={index}><b>{step.title}</b><p>{step.detail}</p></li>)}</ol><p className="plan-safety">这是操作建议，目前尚未执行电脑操作。</p></section>}
             <details className="advanced-tools">
