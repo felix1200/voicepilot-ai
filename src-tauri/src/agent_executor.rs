@@ -55,7 +55,11 @@ fn has_positive_intent(task: &str, terms: &[&str]) -> bool {
     terms.iter().any(|term| {
         task.match_indices(term).any(|(index, _)| {
             let prefix = &task[..index];
-            let clause_start = prefix.rfind(CLAUSE_BREAKS).map_or(0, |i| i + 1);
+            let clause_start = prefix.char_indices()
+                .filter(|(_, character)| CLAUSE_BREAKS.contains(character))
+                .map(|(index, character)| index + character.len_utf8())
+                .max()
+                .unwrap_or(0);
             let mut clause = &prefix[clause_start..];
             for contrast in CONTRAST_BREAKS {
                 if let Some(i) = clause.rfind(contrast) {
