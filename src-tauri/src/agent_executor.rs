@@ -96,7 +96,7 @@ pub fn validate_agent_plan(mut plan: AgentActionPlan) -> Result<AgentActionPlan,
                 }
             }
             AgentAction::TypeIntoFocusedControl { text } => {
-                if text.is_empty() || text.chars().count() > 2000 {
+                if text.is_empty() || text.chars().count() > 1998 {
                     return Err("输入文本必须为 1 到 2000 个字符。".into());
                 }
             }
@@ -241,6 +241,15 @@ mod tests {
     fn rejects_ambiguous_or_unsupported_control_types() {
         let json = r#"{"schemaVersion":1,"summary":"bad","targetProcess":"chrome.exe","actions":[{"type":"click_control","controlName":"Save","controlType":"any"}]}"#;
         assert!(parse(json).is_err());
+    }
+
+    #[test]
+    fn sensitive_controls_require_matching_explicit_user_intent() {
+        assert!(super::explicitly_authorized_sensitive_control("发送", "给张三发消息并发送"));
+        assert!(!super::explicitly_authorized_sensitive_control("发送", "帮我写一条消息"));
+        assert!(super::explicitly_authorized_sensitive_control("保存", "保存当前文档"));
+        assert!(!super::explicitly_authorized_sensitive_control("删除", "整理一下这个文件夹"));
+        assert!(super::explicitly_authorized_sensitive_control("打开设置", "打开设置"));
     }
 
     #[test]
