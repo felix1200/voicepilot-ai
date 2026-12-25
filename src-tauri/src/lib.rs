@@ -649,17 +649,24 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 .unwrap_or("");
             let (message, send_requested) = split_explicit_send_suffix(raw_message);
             if !recipient.is_empty() && !message.is_empty() {
+                wait_for_foreground_process(&["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"], "微信")?;
+                let wechat_process_id = window_inspection::foreground_process_id()
+                    .ok_or_else(|| "无法确认微信活动窗口的进程 ID。".to_string())?;
                 let ensure_wechat_foreground = || -> Result<(), String> {
-                    match window_inspection::foreground_process_name().as_deref() {
-                        Some("wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe") => Ok(()),
-                        _ => Err("微信已不再是活动窗口，后续操作已停止，避免把内容输入到其他软件。".into()),
+                    let process_name = window_inspection::foreground_process_name();
+                    if window_inspection::foreground_process_id() == Some(wechat_process_id)
+                        && matches!(process_name.as_deref(), Some("wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe"))
+                    {
+                        Ok(())
+                    } else {
+                        Err("微信活动窗口已变化，后续操作已停止，避免把内容输入到其他软件。".into())
                     }
                 };
                 let ensure_wechat_text_focus = || -> Result<(), String> {
                     ensure_wechat_foreground()?;
                     let context = ui_automation::inspect_focused_control()?;
                     let focused = context.focused;
-                    if focused.process_id != window_inspection::foreground_process_id().unwrap_or(0)
+                    if focused.process_id != wechat_process_id
                         || !focused.is_enabled || !focused.has_keyboard_focus
                         || focused.is_password || !is_supported_text_control_type(&focused.control_type)
                     {
@@ -667,7 +674,6 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     }
                     Ok(())
                 };
-                wait_for_foreground_process(&["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"], "微信")?;
                 ensure_wechat_foreground()?;
                 shortcut(&mut enigo, Key::F)?;
                 ensure_wechat_foreground()?;
@@ -722,17 +728,25 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 return Err("没有识别到要写入 Excel 的数据。".into());
             }
             wait_for_foreground_process(&["excel.exe"], "Excel")?;
+            let excel_process_id = window_inspection::foreground_process_id()
+                .ok_or_else(|| "无法确认 Excel 活动窗口的进程 ID。".to_string())?;
             for (index, value) in values.iter().enumerate() {
-                if window_inspection::foreground_process_name().as_deref() != Some("excel.exe") {
-                    return Err(format!("填写第 {} 个单元格前，Excel 已不再是活动窗口；后续输入已停止。", index + 1));
+                if window_inspection::foreground_process_id() != Some(excel_process_id)
+                    || window_inspection::foreground_process_name().as_deref() != Some("excel.exe")
+                {
+                    return Err(format!("填写第 {} 个单元格前，Excel 活动窗口已变化；后续输入已停止。", index + 1));
                 }
                 enigo.text(value).map_err(|e| format!("Excel 单元格输入失败：{e}"))?;
-                if window_inspection::foreground_process_name().as_deref() != Some("excel.exe") {
+                if window_inspection::foreground_process_id() != Some(excel_process_id)
+                    || window_inspection::foreground_process_name().as_deref() != Some("excel.exe")
+                {
                     return Err(format!("第 {} 个单元格输入过程中活动窗口发生变化；后续输入已停止。", index + 1));
                 }
                 if index + 1 < values.len() {
                     enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string())?;
-                    if window_inspection::foreground_process_name().as_deref() != Some("excel.exe") {
+                    if window_inspection::foreground_process_id() != Some(excel_process_id)
+                        || window_inspection::foreground_process_name().as_deref() != Some("excel.exe")
+                    {
                         return Err(format!("第 {} 个单元格输入后活动窗口发生变化；后续输入已停止。", index + 1));
                     }
                 }
