@@ -54,7 +54,9 @@ function isCrossAppWorkflow(transcript: string): boolean {
     /powerpoint|幻灯片/i,
     /outlook|邮件客户端/i,
   ];
-  return appGroups.filter((pattern) => pattern.test(transcript)).length > 1;
+  const mentionsMultipleApps = appGroups.filter((pattern) => pattern.test(transcript)).length > 1;
+  const describesSequentialWork = /然后|接着|随后|依次|再把|再到|复制到|填入|录入到|导入到|发送到|切换到|first.*then|and then/i.test(transcript);
+  return mentionsMultipleApps && describesSequentialWork;
 }
 type SpeechResultLike = { transcript: string };
 type SpeechEventLike = { resultIndex: number; results: ArrayLike<ArrayLike<SpeechResultLike>> };
