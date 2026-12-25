@@ -587,6 +587,40 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             return Ok(message.into());
         }
 
+        // Direct spoken keyboard keys: useful for hands-free navigation and form completion.
+        // Bind each keypress to the exact foreground process observed before execution.
+        let direct_key = if lower == "回车" || lower == "按回车" || lower == "确认" {
+            Some((Key::Return, "已按下回车键。"))
+        } else if lower == "制表键" || lower == "按 tab" || lower == "下一个输入框" {
+            Some((Key::Tab, "已切换到下一个控件。"))
+        } else if lower == "退出" || lower == "按 esc" || lower == "按 escape" {
+            Some((Key::Escape, "已按下退出键。"))
+        } else if lower == "退格" || lower == "删除前一个字符" {
+            Some((Key::Backspace, "已删除光标前一个字符。"))
+        } else if lower == "删除键" || lower == "删除光标后字符" {
+            Some((Key::Delete, "已删除光标后的字符。"))
+        } else {
+            None
+        };
+        if let Some((key, message)) = direct_key {
+            let expected_pid = window_inspection::foreground_process_id()
+                .ok_or_else(|| "无法确认当前活动窗口，本次按键已取消。".to_string())?;
+            let expected_name = window_inspection::foreground_process_name()
+                .ok_or_else(|| "无法确认当前活动应用，本次按键已取消。".to_string())?;
+            if window_inspection::foreground_process_id() != Some(expected_pid)
+                || window_inspection::foreground_process_name().as_deref() != Some(expected_name.as_str())
+            {
+                return Err("活动窗口发生变化，本次按键已取消。".into());
+            }
+            enigo.key(key, Direction::Click).map_err(|e| format!("按键执行失败：{e}"))?;
+            if window_inspection::foreground_process_id() != Some(expected_pid)
+                || window_inspection::foreground_process_name().as_deref() != Some(expected_name.as_str())
+            {
+                return Err("按键已发出，但活动窗口随后发生变化；请检查当前应用状态。".into());
+            }
+            return Ok(message.into());
+        }
+
         fn wait_for_foreground_process(allowed: &[&str], app_label: &str) -> Result<(), String> {
             for _ in 0..24 {
                 if let Some(name) = window_inspection::foreground_process_name() {
