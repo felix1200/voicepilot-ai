@@ -632,6 +632,13 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             Some((Key::Y, "已执行重做。"))
         } else if lower == "查找" || lower == "查找内容" {
             Some((Key::F, "已打开当前应用的查找功能。"))
+        } else if (lower == "剪切" || lower.contains("剪切选中内容"))
+            && !lower.contains("不要剪切") && !lower.contains("别剪切") {
+            Some((Key::X, "已剪切当前选中内容。"))
+        } else if lower.contains("保存")
+            && !lower.contains("不要保存") && !lower.contains("别保存")
+            && !lower.contains("不需要保存") && !lower.contains("不必保存") {
+            Some((Key::S, "已向当前应用发送保存快捷键。"))
         } else {
             None
         };
