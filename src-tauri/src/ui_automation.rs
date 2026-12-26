@@ -246,6 +246,14 @@ pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
 }
 
 
+fn is_supported_browser_process(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe"
+            | "opera.exe" | "vivaldi.exe" | "arc.exe"
+    )
+}
+
 fn control_type_matches(expected: &str, actual: &str) -> bool {
     let expected = expected.trim().to_lowercase();
     let actual = actual.trim().to_lowercase();
@@ -342,11 +350,43 @@ fn click_named_control_on_com_thread(process_id: u32, query: String, expected_ty
             }
             Err("下拉框展开已调用，但未确认其进入展开状态。".into())
         }
-        "button" | "menuitem" | "hyperlink" => {
+        "button" | "menuitem" => {
             target.get_pattern::<UIInvokePattern>()
                 .and_then(|pattern| pattern.invoke())
                 .map_err(|_| format!("“{query}”不支持所需的 {expected_type} 调用，或操作未能执行。没有改用坐标点击。"))?;
             Ok(format!("已向“{query}”发送 {expected_type} 调用。Windows 未提供通用的业务结果验证，因此不能据此断言页面提交、保存或发送已经成功。"))
+        }
+        "hyperlink" => {
+            let process_name = crate::window_inspection::foreground_process_name()
+                .unwrap_or_default();
+            if !is_supported_browser_process(&process_name) {
+                return Err("网页链接操作仅允许在受支持的浏览器前台执行；本次没有点击链接。".into());
+            }
+            let before_title = crate::window_inspection::foreground_window_title()
+                .ok_or_else(|| "无法读取浏览器当前页面标题；本次没有点击链接。".to_string())?;
+            target.get_pattern::<UIInvokePattern>()
+                .and_then(|pattern| pattern.invoke())
+                .map_err(|_| format!("无法调用网页链接“{query}”。没有改用坐标点击。"))?;
+
+            // A changed top-level title is a useful navigation signal, but not
+            // every SPA or same-title destination exposes one. Never claim success
+            // when the browser provides no observable transition.
+            for _ in 0..20 {
+                thread::sleep(Duration::from_millis(100));
+                if crate::window_inspection::foreground_process_id() != Some(process_id)
+                    || !is_supported_browser_process(
+                        &crate::window_inspection::foreground_process_name().unwrap_or_default()
+                    )
+                {
+                    return Err("链接调用后浏览器不再是活动窗口，无法验证导航结果。".into());
+                }
+                if crate::window_inspection::foreground_window_title()
+                    .is_some_and(|title| title != before_title)
+                {
+                    return Ok(format!("已调用网页链接“{query}”，并检测到浏览器页面标题发生变化。"));
+                }
+            }
+            Err(format!("已向网页链接“{query}”发送调用，但页面标题没有变化；可能是单页应用、同标题页面或链接未生效。VoicePilot 无法确认导航结果，请检查浏览器。"))
         }
         _ => Err("暂不支持这种控件操作。".into()),
     }
@@ -426,6 +466,15 @@ pub fn find_named_controls(_process_id: u32, _query: String) -> Result<Vec<Contr
 #[cfg(test)]
 mod tests {
     use super::{control_type_matches, limit_text};
+
+    #[test]
+    fn hyperlink_actions_are_limited_to_known_browser_processes() {
+        assert!(super::is_supported_browser_process("chrome.exe"));
+        assert!(super::is_supported_browser_process("MSEDGE.EXE"));
+        assert!(super::is_supported_browser_process("firefox.exe"));
+        assert!(!super::is_supported_browser_process("wechat.exe"));
+        assert!(!super::is_supported_browser_process("excel.exe"));
+    }
 
     #[test]
     fn control_type_matching_is_explicit_and_localized() {
