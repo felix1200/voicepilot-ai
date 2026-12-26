@@ -115,7 +115,7 @@ fn verify_focused_excel_cell_value_on_com_thread(
     expected_value: String,
 ) -> Result<String, String> {
     use uiautomation::{
-        patterns::{UISpreadsheetItemPattern, UIValuePattern},
+        patterns::{UILegacyIAccessiblePattern, UISpreadsheetItemPattern, UIValuePattern},
         UIAutomation,
     };
 
@@ -151,7 +151,16 @@ fn verify_focused_excel_cell_value_on_com_thread(
         return Ok("已从 Excel 单元格 SpreadsheetItemPattern 读取并核对输入值。".into());
     }
 
-    if value_pattern.is_some() || formula_pattern.is_some() {
+    // Some Office versions expose the cell text through the legacy accessibility
+    // bridge even when ValuePattern is unavailable.
+    let legacy_value = element.get_pattern::<UILegacyIAccessiblePattern>()
+        .ok()
+        .and_then(|pattern| pattern.get_value().ok());
+    if legacy_value.as_deref().is_some_and(|actual| excel_readback_matches(actual, &expected_value)) {
+        return Ok("已从 Excel 单元格 LegacyIAccessiblePattern 读取并核对输入值。".into());
+    }
+
+    if value_pattern.is_some() || formula_pattern.is_some() || legacy_value.is_some() {
         return Err("文字已发送到 Excel，但单元格读回内容与预期不完全一致；已停止后续输入，请检查当前单元格。".into());
     }
     Err("文字已发送到 Excel，但当前单元格未提供可用的 UI Automation 读回接口；无法确认写入结果，已停止后续输入。".into())
