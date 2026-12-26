@@ -1,6 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+fn is_expected_foreground(process_id: u32, process_name: &str) -> bool {
+    crate::window_inspection::foreground_window()
+        .map(|window| window.process_id == process_id && window.process_name.eq_ignore_ascii_case(process_name))
+        .unwrap_or(false)
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentActionPlan {
@@ -148,9 +154,7 @@ fn press_navigation_key(process_id: u32, process_name: &str, key: &str) -> Resul
     use enigo::{Direction, Enigo, Key, Keyboard, Settings};
     use crate::window_inspection;
 
-    if window_inspection::foreground_process_id() != Some(process_id)
-        || window_inspection::foreground_process_name().as_deref() != Some(process_name)
-    {
+    if !is_expected_foreground(process_id, process_name) {
         return Err("活动窗口已变化，本次按键没有发送。".into());
     }
     let key_value = match key {
@@ -170,9 +174,7 @@ fn press_navigation_key(process_id: u32, process_name: &str, key: &str) -> Resul
         .map_err(|error| format!("无法初始化键盘控制：{error}"))?;
     enigo.key(key_value, Direction::Click)
         .map_err(|error| format!("按键执行失败：{error}"))?;
-    if window_inspection::foreground_process_id() != Some(process_id)
-        || window_inspection::foreground_process_name().as_deref() != Some(process_name)
-    {
+    if !is_expected_foreground(process_id, process_name) {
         return Err("按键已发出，但活动窗口随后发生变化；请检查当前应用状态。".into());
     }
     Ok(format!("已向当前应用发送 {} 导航按键。", key))
@@ -198,9 +200,7 @@ pub fn execute_plan(
         if cancelled.load(Ordering::SeqCst) {
             return Err(format!("任务已停止；已完成 {} 个动作。", outcomes.len()));
         }
-        if window_inspection::foreground_process_id() != Some(expected_process_id)
-            || window_inspection::foreground_process_name().as_deref() != Some(expected_process_name.as_str())
-        {
+        if !is_expected_foreground(expected_process_id, &expected_process_name) {
             return Err(format!("执行第 {} 步前，活动窗口已变化；已完成 {} 个动作，后续操作已停止。", index + 1, outcomes.len()));
         }
 
@@ -252,9 +252,7 @@ pub fn execute_plan(
         if cancelled.load(Ordering::SeqCst) {
             return Err(format!("任务已停止；已完成 {} 个动作。", outcomes.len()));
         }
-        if window_inspection::foreground_process_id() != Some(expected_process_id)
-            || window_inspection::foreground_process_name().as_deref() != Some(expected_process_name.as_str())
-        {
+        if !is_expected_foreground(expected_process_id, &expected_process_name) {
             return Err(format!("第 {} 步执行后活动窗口发生变化；已完成 {} 个动作，后续操作已停止。", index + 1, outcomes.len() + 1));
         }
         outcomes.push(outcome);
