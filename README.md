@@ -9,6 +9,7 @@ VoicePilot AI is a Windows desktop voice assistant designed to help people opera
 - Optional Tencent Cloud one-shot speech recognition. Tencent credentials are stored in Windows Credential Manager; speech audio is sent only during an explicitly started voice session.
 - A local llama.cpp runtime and Qwen3 4B text model can be downloaded and started by the app for task planning.
 - Basic Windows window inspection and foreground-window detection.
+- Window switching now treats an `.exe` selector as an exact process-name match; ordinary names match visible window titles. If several windows match, switching fails closed rather than choosing one arbitrarily.
 - Selected voice-operated actions, including window management, supported browser shortcuts, basic text entry, selected application launch, and limited UI Automation control lookup/clicking.
 - Local task history in SQLite.
 
