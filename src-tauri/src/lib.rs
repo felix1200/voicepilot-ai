@@ -1171,6 +1171,7 @@ fn contains_multiple_app_groups(transcript: &str) -> bool {
             "and then", "send to", "copy to", "paste into", "write to",
         ]
             .iter().any(|marker| normalized.contains(marker))
+        || normalized.contains(" to ")
         || (normalized.contains("first") && normalized.contains("then"));
     mentions_multiple_apps && describes_sequential_work
 }
