@@ -150,7 +150,7 @@ pub fn validate_agent_plan(mut plan: AgentActionPlan) -> Result<AgentActionPlan,
                     return Err("按键动作不在允许范围内。".into());
                 }
                 if excel_key && plan.target_process != "excel.exe" {
-                    return Err("Enter 和工作表切换快捷键仅允许用于 Excel。".into());
+                    return Err("Enter、工作表切换和保存快捷键仅允许用于 Excel。".into());
                 }
             }
         }
@@ -178,10 +178,11 @@ fn press_navigation_key(process_id: u32, process_name: &str, key: &str) -> Resul
         "right" => Key::RightArrow,
         "home" => Key::Home,
         "end" => Key::End,
+        "ctrl+s" => Key::S,
         _ => return Err("不支持该导航按键。".into()),
     };
     if (key == "enter" || key.starts_with("ctrl+")) && !process_name.eq_ignore_ascii_case("excel.exe") {
-        return Err("Enter 和工作表切换快捷键仅允许用于 Excel。".into());
+        return Err("Enter、工作表切换和保存快捷键仅允许用于 Excel。".into());
     }
     let mut enigo = Enigo::new(&Settings::default())
         .map_err(|error| format!("无法初始化键盘控制：{error}"))?;
