@@ -1320,6 +1320,7 @@ mod tests {
         assert_eq!(spoken_control_click_target("点击文本框"), Some(("文本".into(), "edit".into())));
         assert_eq!(spoken_control_click_target("点击文件菜单项"), Some(("文件".into(), "menuitem".into())));
         assert_eq!(spoken_control_click_target("点击同意复选框"), Some(("同意".into(), "checkbox".into())));
+        assert_eq!(spoken_control_click_target("点击 OpenAI 官网链接"), Some(("OpenAI 官网".into(), "hyperlink".into())));
         assert_eq!(spoken_control_click_target("点击"), None);
         assert_eq!(spoken_control_click_target("确认点击搜索按钮"), None);
         assert_eq!(spoken_control_click_target("不要点击搜索按钮"), None);
