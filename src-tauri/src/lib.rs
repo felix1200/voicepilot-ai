@@ -365,6 +365,14 @@ fn is_supported_text_control_type(control_type: &str) -> bool {
         || kind.contains("document") || kind.contains("文档")
 }
 
+fn is_supported_excel_cell_focus(control_type: &str, name: &str) -> bool {
+    let kind = control_type.to_lowercase();
+    let name = name.trim();
+    let is_cell = kind.contains("dataitem") || kind.contains("data item")
+        || kind.contains("cell") || kind.contains("单元格") || kind.contains("数据项");
+    is_cell && !name.is_empty() && name.chars().count() <= 80
+}
+
 /// Voice-first actions for the three priority workflows. Never executes shell commands.
 #[tauri::command]
 fn execute_voice_command(transcript: String) -> Result<String, String> {
@@ -820,6 +828,19 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     || window_inspection::foreground_process_name().as_deref() != Some("excel.exe")
                 {
                     return Err(format!("填写第 {} 个单元格前，Excel 活动窗口已变化；后续输入已停止。", index + 1));
+                }
+                let focus = ui_automation::inspect_focused_control()?;
+                let cell = focus.focused;
+                if cell.process_id != excel_process_id || !cell.is_enabled
+                    || !cell.has_keyboard_focus || cell.is_offscreen
+                    || !is_supported_excel_cell_focus(&cell.control_type, &cell.name)
+                {
+                    return Err(format!(
+                        "第 {} 个值尚未输入：VoicePilot 无法确认 Excel 当前焦点是工作表单元格（当前控件：{} / {}）。请先在工作表中选中目标单元格，再重试。",
+                        index + 1,
+                        if cell.name.is_empty() { "未命名控件" } else { &cell.name },
+                        if cell.control_type.is_empty() { "未知类型" } else { &cell.control_type }
+                    ));
                 }
                 enigo.text(value).map_err(|e| format!("Excel 单元格输入失败：{e}"))?;
                 if window_inspection::foreground_process_id() != Some(excel_process_id)
@@ -1313,6 +1334,18 @@ mod tests {
         assert!(is_supported_browser_process("firefox.exe"));
         assert!(!is_supported_browser_process("notepad.exe"));
         assert!(!is_supported_browser_process("微信.exe"));
+    }
+
+    #[test]
+    fn excel_entry_requires_a_named_accessible_worksheet_cell() {
+        assert!(is_supported_excel_cell_focus("DataItem", "A1"));
+        assert!(is_supported_excel_cell_focus("Cell", "B12"));
+        assert!(is_supported_excel_cell_focus("数据项", "C3"));
+        assert!(is_supported_excel_cell_focus("单元格", "D4"));
+        assert!(!is_supported_excel_cell_focus("Edit", "Formula Bar"));
+        assert!(!is_supported_excel_cell_focus("Edit", "Search"));
+        assert!(!is_supported_excel_cell_focus("DataItem", ""));
+        assert!(!is_supported_excel_cell_focus("DataItem", &"x".repeat(81)));
     }
 
     #[test]
