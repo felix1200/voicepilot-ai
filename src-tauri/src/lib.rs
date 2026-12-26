@@ -442,10 +442,12 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             return Ok(outcome);
         }
 
-        if (lower.contains("查找") && (lower.contains("控件") || lower.contains("按钮")))
-            || lower.contains("找一下") || lower.contains("找按钮")
+        if (lower.contains("查找") && (lower.contains("控件") || lower.contains("按钮") || lower.contains("链接")))
+            || lower.contains("找一下") || lower.contains("找按钮") || lower.contains("找链接")
         {
-            let query = ["查找控件", "查找按钮", "找按钮", "找一下", "查找"]
+            let is_link_search = lower.contains("查找链接") || lower.contains("找链接")
+                || lower.contains("查找网页链接") || lower.contains("查找超链接");
+            let query = ["查找网页链接", "查找超链接", "查找链接", "找链接", "查找控件", "查找按钮", "找按钮", "找一下", "查找"]
                 .iter()
                 .find_map(|marker| spoken.find(marker).map(|index| spoken[index + marker.len()..].trim()))
                 .unwrap_or("")
@@ -455,13 +457,25 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 .or_else(|| query.strip_prefix("名字叫"))
                 .unwrap_or(query)
                 .trim();
-            let query = query.strip_suffix("按钮").or_else(|| query.strip_suffix("控件")).unwrap_or(query).trim();
+            let query = query.strip_suffix("网页链接")
+                .or_else(|| query.strip_suffix("超链接"))
+                .or_else(|| query.strip_suffix("链接"))
+                .or_else(|| query.strip_suffix("按钮"))
+                .or_else(|| query.strip_suffix("控件"))
+                .unwrap_or(query).trim();
             if query.is_empty() {
                 return Err("请说出要查找的控件名称，例如：查找保存按钮。".into());
             }
             let process_id = window_inspection::foreground_process_id()
                 .ok_or_else(|| "无法确认当前活动窗口，请先切换到要查找的应用。".to_string())?;
-            let controls = ui_automation::find_named_controls(process_id, query.to_string())?;
+            if is_link_search {
+                ensure_browser_foreground()?;
+            }
+            let controls = if is_link_search {
+                ui_automation::find_named_hyperlinks(process_id, query.to_string())?
+            } else {
+                ui_automation::find_named_controls(process_id, query.to_string())?
+            };
             if controls.is_empty() {
                 return Ok(format!("在当前应用中没有找到名称包含“{query}”的可见且可用控件。"));
             }
@@ -473,7 +487,11 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     if control.automation_id.is_empty() { "无" } else { &control.automation_id })
             }).collect::<Vec<_>>();
             return Ok(format!(
-                "找到 {} 个候选控件：{}。目前只完成目标定位，不会自动点击；请先确认具体目标。",
+                if is_link_search {
+                    "找到 {} 个候选网页链接：{}。目前只完成目标定位，不会自动点击；请确认链接名称后说“点击链接名称”。"
+                } else {
+                    "找到 {} 个候选控件：{}。目前只完成目标定位，不会自动点击；请先确认具体目标。"
+                },
                 controls.len(),
                 descriptions.join("；")
             ));
