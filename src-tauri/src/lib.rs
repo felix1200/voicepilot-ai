@@ -1196,6 +1196,9 @@ fn workflow_window_for(app: &workflow::WorkflowApp) -> Result<window_inspection:
 }
 
 async fn execute_cross_app_workflow(task: String) -> Result<agent_executor::AgentExecutionResult, String> {
+    // Sensitive-action authorization must always be checked against the user's
+    // original utterance, never against an LLM-rewritten phase description.
+    let original_user_task = task.clone();
     let plan = local_ai::LlamaCppProvider::new().generate_workflow_plan(task, &AGENT_CANCEL_REQUESTED).await?;
     let mut outcomes = Vec::new();
     let mut completed_phases = 0usize;
@@ -1251,9 +1254,9 @@ async fn execute_cross_app_workflow(task: String) -> Result<agent_executor::Agen
             || !window_inspection::foreground_window().is_some_and(|w| w.process_id == foreground.process_id && w.process_name.eq_ignore_ascii_case(&foreground.process_name)) {
             return Err(format!("第 {} 阶段执行前目标窗口发生变化；后续操作已停止。", index + 1));
         }
-        let phase_task = phase.task.clone();
+        let user_authorization_task = original_user_task.clone();
         let result = tauri::async_runtime::spawn_blocking(move || agent_executor::execute_plan(
-            phase_plan, phase_task, foreground.process_id, foreground.process_name, &AGENT_CANCEL_REQUESTED
+            phase_plan, user_authorization_task, foreground.process_id, foreground.process_name, &AGENT_CANCEL_REQUESTED
         )).await.map_err(|e| format!("第 {} 阶段执行线程失败：{e}", index + 1))?;
         match result {
             Ok(r) => {
