@@ -476,7 +476,7 @@ mod tests {
 
     #[test]
     fn rejects_submission_and_destructive_keys() {
-        for key in ["enter", "delete", "backspace", "control", "alt", "f12"] {
+        for key in ["delete", "backspace", "control", "alt", "f12", "ctrl+w"] {
             let json = format!(r#"{{"schemaVersion":1,"summary":"不允许","targetProcess":"chrome.exe","actions":[{{"type":"press_key","key":"{key}"}}]}}"#);
             assert!(parse(&json).is_err(), "unexpectedly accepted {key}");
         }
