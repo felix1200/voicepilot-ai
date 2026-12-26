@@ -37,6 +37,10 @@ pub enum AgentAction {
     PressKey {
         key: String,
     },
+    Scroll {
+        direction: String,
+        amount: u8,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -142,6 +146,12 @@ pub fn validate_agent_plan(mut plan: AgentActionPlan) -> Result<AgentActionPlan,
                     return Err("输入文本必须为 1 到 2000 个字符。".into());
                 }
             }
+            AgentAction::Scroll { direction, amount } => {
+                *direction = direction.trim().to_ascii_lowercase();
+                if !matches!(direction.as_str(), "up" | "down") || !(1..=8).contains(amount) {
+                    return Err("滚动方向必须是 up/down，滚动量必须为 1 到 8 格。".into());
+                }
+            }
             AgentAction::PressKey { key } => {
                 *key = key.trim().to_ascii_lowercase();
                 let common_key = matches!(key.as_str(), "tab" | "escape" | "page_up" | "page_down" | "up" | "down" | "left" | "right" | "home" | "end");
@@ -200,6 +210,28 @@ fn press_navigation_key(process_id: u32, process_name: &str, key: &str) -> Resul
         return Err("按键已发出，但活动窗口随后发生变化；请检查当前应用状态。".into());
     }
     Ok(format!("已向当前应用发送 {} 导航按键。", key))
+}
+
+#[cfg(target_os = "windows")]
+fn scroll_desktop(process_id: u32, process_name: &str, direction: &str, amount: u8) -> Result<String, String> {
+    use enigo::{Axis, Enigo, Mouse, Settings};
+    if !is_expected_foreground(process_id, process_name) {
+        return Err("活动窗口已变化，本次滚动没有执行。".into());
+    }
+    let mut enigo = Enigo::new(&Settings::default())
+        .map_err(|error| format!("无法初始化鼠标滚动：{error}"))?;
+    let distance = i32::from(amount) * if direction == "down" { 1 } else { -1 };
+    enigo.scroll(distance, Axis::Vertical)
+        .map_err(|error| format!("鼠标滚动失败：{error}"))?;
+    if !is_expected_foreground(process_id, process_name) {
+        return Err("滚动事件已发送，但活动窗口随后发生变化；请检查当前界面。".into());
+    }
+    Ok(format!("已向当前窗口发送向{}滚动 {} 格的操作。", if direction == "down" { "下" } else { "上" }, amount))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn scroll_desktop(_process_id: u32, _process_name: &str, _direction: &str, _amount: u8) -> Result<String, String> {
+    Err("鼠标滚动仅支持 Windows 桌面版。".into())
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -261,6 +293,14 @@ pub fn execute_plan(
                     action_type: "type_into_focused_control".into(),
                     message,
                     verified: true,
+                }
+            }
+            AgentAction::Scroll { direction, amount } => {
+                let message = scroll_desktop(expected_process_id, &expected_process_name, direction, *amount)?;
+                AgentActionOutcome {
+                    action_type: "scroll".into(),
+                    message,
+                    verified: false,
                 }
             }
             AgentAction::PressKey { key } => {
@@ -391,6 +431,18 @@ mod tests {
         assert!(parse(&with_save).is_ok());
         let denied = r#"{"schemaVersion":1,"summary":"不允许","targetProcess":"wechat.exe","actions":[{"type":"press_key","key":"enter"}]}"#;
         assert!(parse(denied).is_err());
+    }
+
+    #[test]
+    fn accepts_bounded_scroll_actions_and_rejects_invalid_values() {
+        let valid = r#"{"schemaVersion":1,"summary":"向下滚动","targetProcess":"chrome.exe","actions":[{"type":"scroll","direction":"down","amount":3}]}"#;
+        let zero = r#"{"schemaVersion":1,"summary":"滚动","targetProcess":"chrome.exe","actions":[{"type":"scroll","direction":"down","amount":0}]}"#;
+        let too_many = r#"{"schemaVersion":1,"summary":"滚动","targetProcess":"chrome.exe","actions":[{"type":"scroll","direction":"up","amount":9}]}"#;
+        let invalid_direction = r#"{"schemaVersion":1,"summary":"滚动","targetProcess":"chrome.exe","actions":[{"type":"scroll","direction":"sideways","amount":1}]}"#;
+        assert!(parse(valid).is_ok());
+        assert!(parse(zero).is_err());
+        assert!(parse(too_many).is_err());
+        assert!(parse(invalid_direction).is_err());
     }
 
     #[test]
