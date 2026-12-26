@@ -73,7 +73,7 @@ Use one short command at a time. Keep the target application in the foreground u
 | Click a uniquely named visible link | “点击 OpenAI 官网链接” |
 | Inspect current keyboard focus | “当前焦点控件” |
 | Read accessible control names | “读取当前页面” |
-| Move between form controls | “下一个输入框” (deterministic command) / agent-planned Tab navigation
+| Move between form controls | “下一个输入框” / “上一个输入框” / agent-planned Tab navigation
 | Browser tabs | “下一个标签” / “上一个标签”
 | Navigate within a page | “向下滚动” / “向上滚动” / “滚动到顶部” / “滚动到底部”
 
