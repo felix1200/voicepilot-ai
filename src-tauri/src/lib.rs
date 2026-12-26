@@ -1189,10 +1189,10 @@ async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_execut
         return Err("任务已停止；不会继续读取桌面或生成操作计划。".into());
     }
 
-    let target_process_id = window_inspection::foreground_process_id()
+    let foreground = window_inspection::foreground_window()
         .ok_or_else(|| "无法确认当前活动窗口。请先切换到要操作的软件，再说出任务。".to_string())?;
-    let target_process_name = window_inspection::foreground_process_name()
-        .ok_or_else(|| "无法确认当前活动应用的进程名称。".to_string())?;
+    let target_process_id = foreground.process_id;
+    let target_process_name = foreground.process_name.to_ascii_lowercase();
 
     let context = tauri::async_runtime::spawn_blocking(ui_automation::inspect_focused_control)
         .await
@@ -1220,9 +1220,11 @@ async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_execut
     if plan.target_process != target_process_name.to_ascii_lowercase() {
         return Err("本地模型返回的目标应用与当前活动应用不一致，已拒绝执行。".into());
     }
-    if window_inspection::foreground_process_id() != Some(target_process_id)
-        || window_inspection::foreground_process_name().as_deref() != Some(target_process_name.as_str())
-    {
+    let foreground_after_planning = window_inspection::foreground_window();
+    if !foreground_after_planning.as_ref().map(|window| {
+        window.process_id == target_process_id
+            && window.process_name.eq_ignore_ascii_case(&target_process_name)
+    }).unwrap_or(false) {
         return Err("生成任务计划期间活动窗口发生变化，已拒绝执行。".into());
     }
 
