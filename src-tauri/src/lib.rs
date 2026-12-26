@@ -1259,8 +1259,15 @@ async fn execute_cross_app_workflow(task: String) -> Result<agent_executor::Agen
                     .await
                     .map_err(|e| format!("读取第 {} 阶段完成后的界面失败：{e}", index + 1))??;
                 if after.focused.process_id == selected.process_id {
-                    previous_phase_visible_controls = serde_json::to_string(&after.visible_controls)
-                        .unwrap_or_default();
+                    let visible_page_text = if matches!(&phase.app, workflow::WorkflowApp::Browser) {
+                        ui_automation::read_visible_text(selected.process_id).unwrap_or_default()
+                    } else {
+                        String::new()
+                    };
+                    previous_phase_visible_controls = serde_json::to_string(&serde_json::json!({
+                        "controls": after.visible_controls,
+                        "visiblePageText": visible_page_text
+                    })).unwrap_or_default();
                 } else {
                     return Err(format!("第 {} 阶段完成后活动窗口发生变化，未向后续软件传递未经确认的界面信息。", index + 1));
                 }
