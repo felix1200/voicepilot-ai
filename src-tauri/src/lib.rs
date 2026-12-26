@@ -1198,7 +1198,28 @@ async fn execute_cross_app_workflow(task: String) -> Result<agent_executor::Agen
         if AGENT_CANCEL_REQUESTED.load(Ordering::SeqCst) {
             return Err(format!("任务已停止；已完成 {} 个阶段、{} 个动作。", completed_phases, outcomes.len()));
         }
-        let selected = workflow_window_for(&phase.app).map_err(|e| format!("第 {} 阶段（{}）未执行：{} 已完成 {} 个阶段、{} 个动作。", index + 1, phase.app.label(), e, completed_phases, outcomes.len()))?;
+        let selected = match workflow_window_for(&phase.app) {
+            Ok(window) => window,
+            Err(error) if error.starts_with("没有找到已打开的") => {
+                let launch_result = match phase.app {
+                    workflow::WorkflowApp::Browser => open::that_detached("https://www.google.com"),
+                    workflow::WorkflowApp::Wechat => open::that_detached("weixin://"),
+                    workflow::WorkflowApp::Excel => open::that_detached("ms-excel:"),
+                };
+                launch_result.map_err(|e| format!("无法启动{}：{}；{}", phase.app.label(), e, error))?;
+                let mut found = None;
+                for _ in 0..24 {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    match workflow_window_for(&phase.app) {
+                        Ok(window) => { found = Some(window); break; }
+                        Err(next_error) if next_error.starts_with("检测到多个") => return Err(next_error),
+                        Err(_) => {}
+                    }
+                }
+                found.ok_or_else(|| format!("已请求启动{}，但等待 6 秒后仍未检测到可用窗口。", phase.app.label()))?
+            }
+            Err(error) => return Err(format!("第 {} 阶段（{}）未执行：{} 已完成 {} 个阶段、{} 个动作。", index + 1, phase.app.label(), error, completed_phases, outcomes.len())),
+        };
         window_inspection::manage_window("activate", Some(&selected.title))
             .map_err(|e| format!("无法切换到{}：{} 已完成 {} 个阶段。", phase.app.label(), e, completed_phases))?;
         let foreground = window_inspection::foreground_window().ok_or_else(|| "切换应用后无法确认活动窗口。".to_string())?;
