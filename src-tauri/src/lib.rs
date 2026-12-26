@@ -1141,7 +1141,7 @@ async fn stop_local_ai_server() -> Result<bool, String> {
 
 fn contains_multiple_app_groups(transcript: &str) -> bool {
     let app_groups = [
-        ["浏览器", "网页", "网站", "chrome", "谷歌浏览器", "edge", "微软浏览器"].as_slice(),
+        ["浏览器", "网页", "网站", "browser", "webpage", "website", "chrome", "谷歌浏览器", "edge", "微软浏览器"].as_slice(),
         ["微信", "wechat"].as_slice(),
         ["excel", "表格", "工作簿"].as_slice(),
         ["word", "文字处理"].as_slice(),
