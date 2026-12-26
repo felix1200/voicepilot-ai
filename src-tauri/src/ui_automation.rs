@@ -182,6 +182,61 @@ pub fn verify_focused_excel_cell_value(_expected_process_id: u32, _expected_valu
 }
 
 
+
+#[cfg(target_os = "windows")]
+fn read_visible_text_on_com_thread(expected_process_id: u32) -> Result<String, String> {
+    use uiautomation::{patterns::UITextPattern, UIAutomation};
+    if expected_process_id == 0 || crate::window_inspection::foreground_process_id() != Some(expected_process_id) {
+        return Err("浏览器活动窗口已变化，未读取网页内容。".into());
+    }
+    let automation = UIAutomation::new()
+        .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let elements = automation.create_matcher()
+        .process_id(expected_process_id)
+        .depth(9)
+        .timeout(1500)
+        .find_all()
+        .map_err(|_| "无法读取浏览器可访问文本。".to_string())?;
+    let mut output = String::new();
+    let mut seen = std::collections::HashSet::new();
+    for element in elements.into_iter().take(80) {
+        let summary = summarize_element(&element);
+        if summary.process_id != expected_process_id || summary.is_offscreen || summary.is_password {
+            continue;
+        }
+        let Ok(pattern) = element.get_pattern::<UITextPattern>() else { continue; };
+        let Ok(ranges) = pattern.get_visible_ranges() else { continue; };
+        for range in ranges.into_iter().take(4) {
+            let Ok(text) = range.get_text(2400) else { continue; };
+            let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            if normalized.is_empty() || !seen.insert(normalized.clone()) { continue; }
+            if !output.is_empty() { output.push('\n'); }
+            output.push_str(&normalized);
+            if output.chars().count() >= 12000 {
+                output = output.chars().take(12000).collect();
+                break;
+            }
+        }
+        if output.chars().count() >= 12000 { break; }
+    }
+    if crate::window_inspection::foreground_process_id() != Some(expected_process_id) {
+        return Err("读取网页内容期间浏览器活动窗口发生变化；已丢弃本次页面文本。".into());
+    }
+    Ok(output)
+}
+
+#[cfg(target_os = "windows")]
+pub fn read_visible_text(expected_process_id: u32) -> Result<String, String> {
+    std::thread::spawn(move || read_visible_text_on_com_thread(expected_process_id))
+        .join()
+        .map_err(|_| "Windows UI Automation text worker thread stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn read_visible_text(_expected_process_id: u32) -> Result<String, String> {
+    Err("网页可见文本读取仅支持 Windows 桌面版。".into())
+}
+
 #[cfg(target_os = "windows")]
 fn set_focused_excel_cell_value_on_com_thread(expected_process_id: u32, text: String) -> Result<String, String> {
     use uiautomation::{patterns::UIValuePattern, UIAutomation};
