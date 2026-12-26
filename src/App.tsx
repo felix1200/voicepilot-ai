@@ -42,7 +42,7 @@ type AgentExecutionResult = { summary: string; completedActions: number; outcome
 function shouldUseDesktopAgent(transcript: string): boolean {
   if (isCrossAppWorkflow(transcript)) return true;
   if (/打开.{0,12}(?:浏览器|微信|excel|记事本|计算器|chrome|edge|word)|切换到.{0,12}(?:微信|excel|记事本|chrome|edge|word)|微信给|给微信|excel记录/i.test(transcript)) return false;
-  return /然后|接着|随后|依次|先.{1,40}(?:再|然后)|帮我完成|帮我处理|从.{1,30}复制到|把.{1,30}(?:填入|录入|复制到)|滚动|向上滑动|向下滑动|点击|点一下|按回车|回车键|全选|复制|粘贴|剪切|撤销|查找|查一下|新建标签页|保存|scroll\s+(?:up|down)|press\s+enter|select\s+all|copy|paste|undo|find/i.test(transcript);
+  return /然后|接着|随后|依次|先.{1,40}(?:再|然后)|帮我完成|帮我处理|从.{1,30}复制到|把.{1,30}(?:填入|录入|复制到)|滚动|向上滑动|向下滑动|点击|点一下|scroll\s+(?:up|down)|click/i.test(transcript);
 }
 
 function isCrossAppWorkflow(transcript: string): boolean {
