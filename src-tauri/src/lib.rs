@@ -486,12 +486,15 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     if control.control_type.is_empty() { "未知类型" } else { &control.control_type },
                     if control.automation_id.is_empty() { "无" } else { &control.automation_id })
             }).collect::<Vec<_>>();
+            if is_link_search {
+                return Ok(format!(
+                    "找到 {} 个候选网页链接：{}。目前只完成目标定位，不会自动点击；请确认链接名称后说“点击链接名称”。",
+                    controls.len(),
+                    descriptions.join("；")
+                ));
+            }
             return Ok(format!(
-                if is_link_search {
-                    "找到 {} 个候选网页链接：{}。目前只完成目标定位，不会自动点击；请确认链接名称后说“点击链接名称”。"
-                } else {
-                    "找到 {} 个候选控件：{}。目前只完成目标定位，不会自动点击；请先确认具体目标。"
-                },
+                "找到 {} 个候选控件：{}。目前只完成目标定位，不会自动点击；请先确认具体目标。",
                 controls.len(),
                 descriptions.join("；")
             ));
