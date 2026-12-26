@@ -164,6 +164,9 @@ pub fn validate_agent_plan(mut plan: AgentActionPlan) -> Result<AgentActionPlan,
                 if excel_key && plan.target_process != "excel.exe" {
                     return Err("工作表切换快捷键仅允许用于 Excel。".into());
                 }
+                if key == "ctrl+t" && !matches!(plan.target_process.as_str(), "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" | "opera.exe") {
+                    return Err("新建标签页快捷键仅允许用于浏览器。".into());
+                }
             }
         }
     }
@@ -447,9 +450,13 @@ mod tests {
             {"type":"press_key","key":"ctrl+page_up"}
         ]}"#;
         let non_excel = r#"{"schemaVersion":1,"summary":"不允许","targetProcess":"wechat.exe","actions":[{"type":"press_key","key":"ctrl+page_down"}]}"#;
+        let browser_tab = r#"{"schemaVersion":1,"summary":"新建标签页","targetProcess":"chrome.exe","actions":[{"type":"press_key","key":"ctrl+t"}]}"#;
+        let non_browser_tab = r#"{"schemaVersion":1,"summary":"不允许","targetProcess":"excel.exe","actions":[{"type":"press_key","key":"ctrl+t"}]}"#;
         assert!(parse(common).is_ok());
         assert!(parse(excel).is_ok());
         assert!(parse(non_excel).is_err());
+        assert!(parse(browser_tab).is_ok());
+        assert!(parse(non_browser_tab).is_err());
     }
 
     #[test]
