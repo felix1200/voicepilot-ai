@@ -463,12 +463,54 @@ pub fn find_named_controls(_process_id: u32, _query: String) -> Result<Vec<Contr
     Err("控件查找仅支持 Windows 桌面版。".into())
 }
 
+#[cfg(target_os = "windows")]
+fn find_named_hyperlinks_on_com_thread(process_id: u32, query: String) -> Result<Vec<ControlSummary>, String> {
+    use uiautomation::UIAutomation;
+
+    let automation = UIAutomation::new()
+        .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let elements = automation.create_matcher()
+        .process_id(process_id)
+        .depth(8)
+        .timeout(0)
+        .contains_name(query)
+        .find_all()
+        .map_err(|_| "没有找到符合名称的网页链接。".to_string())?;
+
+    let mut matches = Vec::new();
+    // Filter before applying the result cap: pages often expose many buttons and
+    // text controls before their links in the UIA tree.
+    for element in elements {
+        let summary = summarize_element(&element);
+        if control_type_matches("hyperlink", &summary.control_type)
+            && summary.is_enabled
+            && !summary.is_offscreen
+            && !summary.name.is_empty()
+        {
+            matches.push(summary);
+            if matches.len() >= 20 {
+                break;
+            }
+        }
+    }
+    Ok(matches)
+}
+
 /// Return only visible, enabled hyperlink controls matching the supplied name.
+#[cfg(target_os = "windows")]
 pub fn find_named_hyperlinks(process_id: u32, query: String) -> Result<Vec<ControlSummary>, String> {
-    let controls = find_named_controls(process_id, query)?;
-    Ok(controls.into_iter()
-        .filter(|control| control_type_matches("hyperlink", &control.control_type))
-        .collect())
+    if process_id == 0 {
+        return Err("无法确认当前活动应用的进程。".into());
+    }
+    let query = normalize_control_query(&query)?;
+    std::thread::spawn(move || find_named_hyperlinks_on_com_thread(process_id, query))
+        .join()
+        .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn find_named_hyperlinks(_process_id: u32, _query: String) -> Result<Vec<ControlSummary>, String> {
+    Err("网页链接查找仅支持 Windows 桌面版。".into())
 }
 
 #[cfg(test)]
