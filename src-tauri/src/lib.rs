@@ -1175,14 +1175,17 @@ fn workflow_window_for(app: &workflow::WorkflowApp) -> Result<window_inspection:
         let p = w.process_name.to_ascii_lowercase();
         match app {
             workflow::WorkflowApp::Browser => is_supported_browser_process(&p),
-            workflow::WorkflowApp::Wechat => matches!(p.as_str(), "wechat.exe" | "weixin.exe"),
+            workflow::WorkflowApp::Wechat => matches!(p.as_str(), "wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe"),
             workflow::WorkflowApp::Excel => p == "excel.exe",
         }
     }).collect();
+    if let Some(foreground) = matches.iter().find(|window| window.is_foreground) {
+        return Ok((*foreground).clone());
+    }
     match matches.len() {
         0 => Err(format!("没有找到已打开的{}窗口。请先打开该软件，再重新说出完整任务。", app.label())),
         1 => Ok(matches[0].clone()),
-        _ => Err(format!("检测到多个{}窗口。为避免选错目标，请先关闭多余窗口，确保只保留一个目标窗口。", app.label())),
+        _ => Err(format!("检测到多个{}窗口且无法确认唯一目标。请先切换到要操作的那个窗口，再重试。", app.label())),
     }
 }
 
@@ -1190,6 +1193,7 @@ async fn execute_cross_app_workflow(task: String) -> Result<agent_executor::Agen
     let plan = local_ai::LlamaCppProvider::new().generate_workflow_plan(task, &AGENT_CANCEL_REQUESTED).await?;
     let mut outcomes = Vec::new();
     let mut completed_phases = 0usize;
+    let mut previous_phase_visible_controls = String::new();
     for (index, phase) in plan.phases.iter().enumerate() {
         if AGENT_CANCEL_REQUESTED.load(Ordering::SeqCst) {
             return Err(format!("任务已停止；已完成 {} 个阶段、{} 个动作。", completed_phases, outcomes.len()));
@@ -1210,7 +1214,8 @@ async fn execute_cross_app_workflow(task: String) -> Result<agent_executor::Agen
             "foregroundProcessId": foreground.process_id,
             "foregroundProcessName": foreground.process_name.to_ascii_lowercase(),
             "focused": context.focused,
-            "visibleControls": context.visible_controls
+            "visibleControls": context.visible_controls,
+            "previousPhaseVisibleControls": previous_phase_visible_controls
         })).map_err(|_| "无法整理桌面观察信息。".to_string())?;
         let phase_plan = local_ai::LlamaCppProvider::new()
             .generate_action_plan(phase.task.clone(), context_json, &AGENT_CANCEL_REQUESTED).await
@@ -1224,7 +1229,21 @@ async fn execute_cross_app_workflow(task: String) -> Result<agent_executor::Agen
             phase_plan, phase_task, foreground.process_id, foreground.process_name, &AGENT_CANCEL_REQUESTED
         )).await.map_err(|e| format!("第 {} 阶段执行线程失败：{e}", index + 1))?;
         match result {
-            Ok(r) => { outcomes.extend(r.outcomes); completed_phases += 1; }
+            Ok(r) => {
+                outcomes.extend(r.outcomes);
+                completed_phases += 1;
+                // Capture the post-action visible accessibility names so the next app phase
+                // can use information exposed by the previous screen (for example, a search result).
+                let after = tauri::async_runtime::spawn_blocking(ui_automation::inspect_focused_control)
+                    .await
+                    .map_err(|e| format!("读取第 {} 阶段完成后的界面失败：{e}", index + 1))??;
+                if after.focused.process_id == selected.process_id {
+                    previous_phase_visible_controls = serde_json::to_string(&after.visible_controls)
+                        .unwrap_or_default();
+                } else {
+                    return Err(format!("第 {} 阶段完成后活动窗口发生变化，未向后续软件传递未经确认的界面信息。", index + 1));
+                }
+            }
             Err(e) => return Err(format!("第 {} 阶段（{}）中止：{} 已完成 {} 个阶段、{} 个动作；后续阶段未执行。", index + 1, phase.app.label(), e, completed_phases, outcomes.len())),
         }
     }
