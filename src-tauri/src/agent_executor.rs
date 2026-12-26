@@ -24,6 +24,9 @@ pub enum AgentAction {
     TypeIntoFocusedControl {
         text: String,
     },
+    PressKey {
+        key: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -129,9 +132,55 @@ pub fn validate_agent_plan(mut plan: AgentActionPlan) -> Result<AgentActionPlan,
                     return Err("输入文本必须为 1 到 2000 个字符。".into());
                 }
             }
+            AgentAction::PressKey { key } => {
+                *key = key.trim().to_ascii_lowercase();
+                if !matches!(key.as_str(), "tab" | "escape" | "page_up" | "page_down" | "up" | "down" | "left" | "right" | "home" | "end") {
+                    return Err("按键动作仅允许 Tab、Escape、方向键、Home、End 和翻页键。".into());
+                }
+            }
         }
     }
     Ok(plan)
+}
+
+#[cfg(target_os = "windows")]
+fn press_navigation_key(process_id: u32, process_name: &str, key: &str) -> Result<String, String> {
+    use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+    use crate::window_inspection;
+
+    if window_inspection::foreground_process_id() != Some(process_id)
+        || window_inspection::foreground_process_name().as_deref() != Some(process_name)
+    {
+        return Err("活动窗口已变化，本次按键没有发送。".into());
+    }
+    let key_value = match key {
+        "tab" => Key::Tab,
+        "escape" => Key::Escape,
+        "page_up" => Key::PageUp,
+        "page_down" => Key::PageDown,
+        "up" => Key::UpArrow,
+        "down" => Key::DownArrow,
+        "left" => Key::LeftArrow,
+        "right" => Key::RightArrow,
+        "home" => Key::Home,
+        "end" => Key::End,
+        _ => return Err("不支持该导航按键。".into()),
+    };
+    let mut enigo = Enigo::new(&Settings::default())
+        .map_err(|error| format!("无法初始化键盘控制：{error}"))?;
+    enigo.key(key_value, Direction::Click)
+        .map_err(|error| format!("按键执行失败：{error}"))?;
+    if window_inspection::foreground_process_id() != Some(process_id)
+        || window_inspection::foreground_process_name().as_deref() != Some(process_name)
+    {
+        return Err("按键已发出，但活动窗口随后发生变化；请检查当前应用状态。".into());
+    }
+    Ok(format!("已向当前应用发送 {} 导航按键。", key))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn press_navigation_key(_process_id: u32, _process_name: &str, _key: &str) -> Result<String, String> {
+    Err("键盘导航仅支持 Windows 桌面版。".into())
 }
 
 #[cfg(target_os = "windows")]
@@ -187,6 +236,16 @@ pub fn execute_plan(
                     action_type: "type_into_focused_control".into(),
                     message,
                     verified: true,
+                }
+            }
+            AgentAction::PressKey { key } => {
+                let message = press_navigation_key(
+                    expected_process_id, &expected_process_name, key
+                )?;
+                AgentActionOutcome {
+                    action_type: "press_key".into(),
+                    message,
+                    verified: false,
                 }
             }
         };
@@ -279,6 +338,24 @@ mod tests {
         assert!(!super::explicitly_authorized_sensitive_control("delete", "please do not under any circumstances delete this file"));
         assert!(super::explicitly_authorized_sensitive_control("保存", "不要删除文件，但保存当前文档"));
         assert!(super::explicitly_authorized_sensitive_control("打开设置", "打开设置"));
+    }
+
+    #[test]
+    fn accepts_allowlisted_navigation_keys() {
+        let json = r#"{"schemaVersion":1,"summary":"切换输入框","targetProcess":"chrome.exe","actions":[
+            {"type":"press_key","key":"tab"},
+            {"type":"press_key","key":"page_down"},
+            {"type":"press_key","key":"escape"}
+        ]}"#;
+        assert!(parse(json).is_ok());
+    }
+
+    #[test]
+    fn rejects_submission_and_destructive_keys() {
+        for key in ["enter", "delete", "backspace", "control", "alt", "f12"] {
+            let json = format!(r#"{{"schemaVersion":1,"summary":"不允许","targetProcess":"chrome.exe","actions":[{{"type":"press_key","key":"{key}"}}]}}"#);
+            assert!(parse(&json).is_err(), "unexpectedly accepted {key}");
+        }
     }
 
     #[test]
