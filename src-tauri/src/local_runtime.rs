@@ -392,7 +392,50 @@ mod tests {
     }
 
     #[test]
-    fn archive_path_traversal_is_rejected() {
-        assert!(Path::new("../evil.exe").components().any(|c| matches!(c, std::path::Component::ParentDir)));
+    fn archive_path_traversal_is_rejected_by_the_extractor() {
+        use std::io::{Cursor, Write};
+        use zip::{write::SimpleFileOptions, ZipWriter};
+
+        let root = std::env::temp_dir().join(format!("voicepilot-zip-test-{}", uuid::Uuid::new_v4()));
+        let archive_path = root.join("malicious.zip");
+        let destination = root.join("extract");
+        fs::create_dir_all(&root).unwrap();
+
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        writer.start_file("../evil.exe", SimpleFileOptions::default()).unwrap();
+        writer.write_all(b"not executable").unwrap();
+        let archive = writer.finish().unwrap().into_inner();
+        fs::write(&archive_path, archive).unwrap();
+
+        let result = safe_extract_zip(&archive_path, &destination);
+        assert!(result.is_err(), "the extractor must reject parent-directory entries");
+        assert!(!root.join("evil.exe").exists(), "no file may escape the extraction root");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn safe_archive_extracts_files_inside_the_destination() {
+        use std::io::{Cursor, Write};
+        use zip::{write::SimpleFileOptions, ZipWriter};
+
+        let root = std::env::temp_dir().join(format!("voicepilot-zip-safe-test-{}", uuid::Uuid::new_v4()));
+        let archive_path = root.join("valid.zip");
+        let destination = root.join("extract");
+        fs::create_dir_all(&root).unwrap();
+
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        writer.start_file("bin/llama-server.exe", SimpleFileOptions::default()).unwrap();
+        writer.write_all(b"test-runtime").unwrap();
+        let archive = writer.finish().unwrap().into_inner();
+        fs::write(&archive_path, archive).unwrap();
+
+        safe_extract_zip(&archive_path, &destination).unwrap();
+        assert_eq!(
+            fs::read(destination.join("bin/llama-server.exe")).unwrap(),
+            b"test-runtime"
+        );
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
