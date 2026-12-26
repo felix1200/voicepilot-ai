@@ -120,25 +120,25 @@ pub fn list_visible_windows() -> Vec<WindowSummary> {
     Vec::new()
 }
 
-pub fn foreground_process_name() -> Option<String> {
+/// Capture foreground window identity from one enumeration snapshot. Callers
+/// should prefer this over separately reading PID and process name, which can
+/// otherwise describe two different windows if focus changes between reads.
+pub fn foreground_window() -> Option<WindowSummary> {
     list_visible_windows()
         .into_iter()
         .find(|window| window.is_foreground)
-        .map(|window| window.process_name.to_ascii_lowercase())
+}
+
+pub fn foreground_process_name() -> Option<String> {
+    foreground_window().map(|window| window.process_name.to_ascii_lowercase())
 }
 
 pub fn foreground_process_id() -> Option<u32> {
-    list_visible_windows()
-        .into_iter()
-        .find(|window| window.is_foreground)
-        .map(|window| window.process_id)
+    foreground_window().map(|window| window.process_id)
 }
 
 pub fn foreground_window_title() -> Option<String> {
-    list_visible_windows()
-        .into_iter()
-        .find(|window| window.is_foreground)
-        .map(|window| window.title)
+    foreground_window().map(|window| window.title)
 }
 
 /// Fail closed unless the foreground window title visibly identifies the requested
