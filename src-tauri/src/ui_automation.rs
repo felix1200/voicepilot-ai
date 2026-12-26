@@ -463,6 +463,18 @@ pub fn find_named_controls(_process_id: u32, _query: String) -> Result<Vec<Contr
     Err("控件查找仅支持 Windows 桌面版。".into())
 }
 
+fn visible_enabled_hyperlinks(controls: impl IntoIterator<Item = ControlSummary>) -> Vec<ControlSummary> {
+    controls.into_iter()
+        .filter(|control| {
+            control_type_matches("hyperlink", &control.control_type)
+                && control.is_enabled
+                && !control.is_offscreen
+                && !control.name.is_empty()
+        })
+        .take(20)
+        .collect()
+}
+
 #[cfg(target_os = "windows")]
 fn find_named_hyperlinks_on_com_thread(process_id: u32, query: String) -> Result<Vec<ControlSummary>, String> {
     use uiautomation::UIAutomation;
@@ -477,23 +489,10 @@ fn find_named_hyperlinks_on_com_thread(process_id: u32, query: String) -> Result
         .find_all()
         .map_err(|_| "没有找到符合名称的网页链接。".to_string())?;
 
-    let mut matches = Vec::new();
     // Filter before applying the result cap: pages often expose many buttons and
     // text controls before their links in the UIA tree.
-    for element in elements {
-        let summary = summarize_element(&element);
-        if control_type_matches("hyperlink", &summary.control_type)
-            && summary.is_enabled
-            && !summary.is_offscreen
-            && !summary.name.is_empty()
-        {
-            matches.push(summary);
-            if matches.len() >= 20 {
-                break;
-            }
-        }
-    }
-    Ok(matches)
+    let summaries = elements.into_iter().map(|element| summarize_element(&element));
+    Ok(visible_enabled_hyperlinks(summaries))
 }
 
 /// Return only visible, enabled hyperlink controls matching the supplied name.
@@ -516,6 +515,44 @@ pub fn find_named_hyperlinks(_process_id: u32, _query: String) -> Result<Vec<Con
 #[cfg(test)]
 mod tests {
     use super::{control_type_matches, limit_text};
+
+    fn sample_control(name: &str, control_type: &str, enabled: bool, offscreen: bool) -> super::ControlSummary {
+        super::ControlSummary {
+            name: name.into(),
+            control_type: control_type.into(),
+            automation_id: String::new(),
+            class_name: String::new(),
+            process_id: 42,
+            is_enabled: enabled,
+            is_offscreen: offscreen,
+            has_keyboard_focus: false,
+            is_password: false,
+        }
+    }
+
+    #[test]
+    fn hyperlink_search_filters_before_limiting_results() {
+        let mut controls = vec![sample_control("Search", "Edit", true, false); 25];
+        controls.extend((0..25).map(|index| sample_control(&format!("Link {index}"), "Hyperlink", true, false)));
+        let matches = super::visible_enabled_hyperlinks(controls);
+        assert_eq!(matches.len(), 20);
+        assert_eq!(matches[0].name, "Link 0");
+        assert_eq!(matches[19].name, "Link 19");
+    }
+
+    #[test]
+    fn hyperlink_search_excludes_hidden_disabled_and_unnamed_controls() {
+        let controls = vec![
+            sample_control("Visible", "Hyperlink", true, false),
+            sample_control("Disabled", "Hyperlink", false, false),
+            sample_control("Offscreen", "Hyperlink", true, true),
+            sample_control("", "Hyperlink", true, false),
+            sample_control("Not a link", "Button", true, false),
+        ];
+        let matches = super::visible_enabled_hyperlinks(controls);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].name, "Visible");
+    }
 
     #[test]
     fn hyperlink_actions_are_limited_to_known_browser_processes() {
