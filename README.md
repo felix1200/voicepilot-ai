@@ -74,7 +74,8 @@ Use one short command at a time. Keep the target application in the foreground u
 | Inspect current keyboard focus | “当前焦点控件” |
 | Read accessible control names | “读取当前页面” |
 | Move between form controls | “下一个输入框” (deterministic command) / agent-planned Tab navigation
-| Navigate within a page | “向下滚动” / “向上滚动”
+| Browser tabs | “下一个标签” / “上一个标签”
+| Navigate within a page | “向下滚动” / “向上滚动” / “滚动到顶部” / “滚动到底部”
 
 For a first test, use harmless commands in this order: switch to Notepad, maximize it, open a browser, search for a harmless query, inspect the current page, find a named link, and only then try a click. Exact phrases supported depend on the active command handler and the app's Windows accessibility tree.
 
