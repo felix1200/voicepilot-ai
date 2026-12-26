@@ -1,9 +1,13 @@
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+fn window_identity_matches(actual_pid: u32, actual_name: &str, expected_pid: u32, expected_name: &str) -> bool {
+    actual_pid == expected_pid && actual_name.eq_ignore_ascii_case(expected_name)
+}
+
 fn is_expected_foreground(process_id: u32, process_name: &str) -> bool {
     crate::window_inspection::foreground_window()
-        .map(|window| window.process_id == process_id && window.process_name.eq_ignore_ascii_case(process_name))
+        .map(|window| window_identity_matches(window.process_id, &window.process_name, process_id, process_name))
         .unwrap_or(false)
 }
 
@@ -290,6 +294,13 @@ mod tests {
         let plan: AgentActionPlan = serde_json::from_str(value)
             .map_err(|_| "invalid JSON".to_string())?;
         validate_agent_plan(plan)
+    }
+
+    #[test]
+    fn foreground_identity_requires_pid_and_case_insensitive_process_match() {
+        assert!(super::window_identity_matches(42, "Chrome.exe", 42, "chrome.exe"));
+        assert!(!super::window_identity_matches(43, "chrome.exe", 42, "chrome.exe"));
+        assert!(!super::window_identity_matches(42, "msedge.exe", 42, "chrome.exe"));
     }
 
     #[test]
