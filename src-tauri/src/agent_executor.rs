@@ -145,7 +145,7 @@ pub fn validate_agent_plan(mut plan: AgentActionPlan) -> Result<AgentActionPlan,
             AgentAction::PressKey { key } => {
                 *key = key.trim().to_ascii_lowercase();
                 let common_key = matches!(key.as_str(), "tab" | "escape" | "page_up" | "page_down" | "up" | "down" | "left" | "right" | "home" | "end");
-                let excel_key = matches!(key.as_str(), "enter" | "ctrl+page_up" | "ctrl+page_down");
+                let excel_key = matches!(key.as_str(), "enter" | "ctrl+page_up" | "ctrl+page_down" | "ctrl+s");
                 if !common_key && !excel_key {
                     return Err("按键动作不在允许范围内。".into());
                 }
@@ -263,6 +263,9 @@ pub fn execute_plan(
                 }
             }
             AgentAction::PressKey { key } => {
+                if key == "ctrl+s" && !has_positive_intent(&user_task, &["保存", "save"]) {
+                    return Err("只有在任务明确要求保存时，VoicePilot 才会执行 Excel 保存快捷键。".into());
+                }
                 let message = press_navigation_key(
                     expected_process_id, &expected_process_name, key
                 )?;
@@ -367,6 +370,12 @@ mod tests {
         assert!(!super::explicitly_authorized_sensitive_control("delete", "please do not under any circumstances delete this file"));
         assert!(super::explicitly_authorized_sensitive_control("保存", "不要删除文件，但保存当前文档"));
         assert!(super::explicitly_authorized_sensitive_control("打开设置", "打开设置"));
+    }
+
+    #[test]
+    fn excel_save_shortcut_requires_explicit_save_intent() {
+        assert!(super::has_positive_intent("填写表格并保存", &["保存"]));
+        assert!(!super::has_positive_intent("填写表格，不要保存", &["保存"]));
     }
 
     #[test]
