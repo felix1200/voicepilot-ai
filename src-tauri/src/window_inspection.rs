@@ -118,9 +118,39 @@ pub fn foreground_process_id() -> Option<u32> {
         .map(|window| window.process_id)
 }
 
+pub fn foreground_window_title() -> Option<String> {
+    list_visible_windows()
+        .into_iter()
+        .find(|window| window.is_foreground)
+        .map(|window| window.title)
+}
+
+/// Fail closed unless the foreground window title visibly identifies the requested
+/// contact. A one-character query is too ambiguous to use as identity evidence.
+pub fn window_title_identifies_contact(title: &str, recipient: &str) -> bool {
+    let normalize = |value: &str| -> String {
+        value.chars()
+            .filter(|character| character.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let expected = normalize(recipient);
+    let actual = normalize(title);
+    expected.chars().count() >= 2 && actual.contains(&expected)
+}
+
 #[cfg(test)]
 mod tests {
     use super::process_name_from_path;
+
+    #[test]
+    fn chat_window_title_must_identify_the_requested_contact() {
+        assert!(super::window_title_identifies_contact("张三 - 微信", "张三"));
+        assert!(super::window_title_identifies_contact("WeChat - Alice", "Alice"));
+        assert!(!super::window_title_identifies_contact("微信", "张三"));
+        assert!(!super::window_title_identifies_contact("李四 - 微信", "张三"));
+        assert!(!super::window_title_identifies_contact("王 - 微信", "王"));
+    }
 
     #[test]
     fn extracts_process_name_from_windows_and_unix_paths() {
