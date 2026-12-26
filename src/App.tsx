@@ -570,7 +570,7 @@ export default function App() {
               <button className="voice" disabled={testingTencentAsr} onClick={() => void testTencentAsr()}>{testingTencentAsr ? "正在录音或识别…" : "测试腾讯云中文识别（录音 5 秒）"}</button>
               <small>测试录音最长 5 秒；本地 30 天累计上限为 4 小时，预留免费额度余量。实际免费额度以腾讯云控制台为准。</small>
             </details>
-            {notice && <p className="notice" role="status">{notice}</p>}
+            {notice && <p className="notice">{notice}</p>}
             {plan && <section className="plan-panel" aria-live="polite"><div className="plan-heading"><div><small>任务建议</small><h2>{plan.summary}</h2></div><span>供你确认</span></div><ol>{plan.steps.map((step, index) => <li key={index}><b>{step.title}</b><p>{step.detail}</p></li>)}</ol><p className="plan-safety">这是操作建议，目前尚未执行电脑操作。</p></section>}
             <details className="advanced-tools">
               <summary>高级工具与设置 · 本地 AI、OCR、图像理解</summary>
