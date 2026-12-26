@@ -105,8 +105,8 @@ pub fn validate_agent_plan(mut plan: AgentActionPlan) -> Result<AgentActionPlan,
     {
         return Err("动作计划没有提供有效的目标进程名称。".into());
     }
-    if plan.actions.is_empty() || plan.actions.len() > 6 {
-        return Err("动作计划必须包含 1 到 6 个动作。".into());
+    if plan.actions.is_empty() || plan.actions.len() > 12 {
+        return Err("动作计划必须包含 1 到 12 个动作。".into());
     }
 
     for action in &mut plan.actions {
@@ -359,16 +359,22 @@ mod tests {
     }
 
     #[test]
-    fn rejects_more_than_six_actions() {
-        let json = r#"{"schemaVersion":1,"summary":"too many","targetProcess":"chrome.exe","actions":[
-            {"type":"type_into_focused_control","text":"1"},
-            {"type":"type_into_focused_control","text":"2"},
-            {"type":"type_into_focused_control","text":"3"},
-            {"type":"type_into_focused_control","text":"4"},
-            {"type":"type_into_focused_control","text":"5"},
-            {"type":"type_into_focused_control","text":"6"},
-            {"type":"type_into_focused_control","text":"7"}
-        ]}"#;
-        assert!(parse(json).is_err());
+    fn accepts_twelve_bounded_actions() {
+        let actions = (0..12)
+            .map(|index| format!(r#"{{"type":"type_into_focused_control","text":"value {index}"}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let json = format!(r#"{{"schemaVersion":1,"summary":"bounded form fill","targetProcess":"chrome.exe","actions":[{actions}]}}"#);
+        assert!(parse(&json).is_ok());
+    }
+
+    #[test]
+    fn rejects_more_than_twelve_actions() {
+        let actions = (0..13)
+            .map(|index| format!(r#"{{"type":"type_into_focused_control","text":"value {index}"}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let json = format!(r#"{{"schemaVersion":1,"summary":"too many","targetProcess":"chrome.exe","actions":[{actions}]}}"#);
+        assert!(parse(&json).is_err());
     }
 }
