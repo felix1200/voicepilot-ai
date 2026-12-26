@@ -386,7 +386,9 @@ mod tests {
             {"type":"press_key","key":"ctrl+page_up"},
             {"type":"press_key","key":"enter"}
         ]}"#;
+        let with_save = allowed.replace(r#"{"type":"press_key","key":"enter"}"#, r#"{"type":"press_key","key":"ctrl+s"}"#);
         assert!(parse(allowed).is_ok());
+        assert!(parse(&with_save).is_ok());
         let denied = r#"{"schemaVersion":1,"summary":"不允许","targetProcess":"wechat.exe","actions":[{"type":"press_key","key":"enter"}]}"#;
         assert!(parse(denied).is_err());
     }
