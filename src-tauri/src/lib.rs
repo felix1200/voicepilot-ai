@@ -1436,8 +1436,8 @@ mod tests {
     #[test]
     fn cross_app_guard_catches_implicit_data_handoffs() {
         assert!(contains_multiple_app_groups("搜索网页商品，把价格发给微信里的张三"));
-        assert!(contains_multiple_app_groups("把金额记到 Excel"));
-        assert!(contains_multiple_app_groups("copy the result to Excel"));
+        assert!(contains_multiple_app_groups("把网页上的金额记到 Excel"));
+        assert!(contains_multiple_app_groups("copy the webpage result to Excel"));
     }
 
     #[test]
