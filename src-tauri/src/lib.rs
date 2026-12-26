@@ -237,6 +237,10 @@ fn search_is_explicitly_targeted_at_another_app(lower: &str) -> bool {
         .any(|app_index| app_index < search_index)
 }
 
+fn is_reverse_tab_command(lower: &str) -> bool {
+    matches!(lower.trim(), "上一个输入框" | "前一个输入框" | "上一个控件" | "前一个控件" | "反向切换控件")
+}
+
 fn is_browser_voice_command(lower: &str) -> bool {
     lower.contains("浏览器")
         || lower.contains("网页")
@@ -636,6 +640,30 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             }
             shortcut(&mut enigo, key)?;
             return Ok(message.into());
+        }
+
+        // Reverse form navigation uses Shift+Tab, guarded by the same foreground identity checks.
+        if is_reverse_tab_command(&lower) {
+            let expected_pid = window_inspection::foreground_process_id()
+                .ok_or_else(|| "无法确认当前活动窗口，本次按键已取消。".to_string())?;
+            let expected_name = window_inspection::foreground_process_name()
+                .ok_or_else(|| "无法确认当前活动应用，本次按键已取消。".to_string())?;
+            if window_inspection::foreground_process_id() != Some(expected_pid)
+                || window_inspection::foreground_process_name().as_deref() != Some(expected_name.as_str())
+            {
+                return Err("活动窗口发生变化，本次按键已取消。".into());
+            }
+            enigo.key(Key::Shift, Direction::Press).map_err(|e| e.to_string())?;
+            let tab_result = enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string());
+            let shift_release = enigo.key(Key::Shift, Direction::Release).map_err(|e| e.to_string());
+            tab_result?;
+            shift_release?;
+            if window_inspection::foreground_process_id() != Some(expected_pid)
+                || window_inspection::foreground_process_name().as_deref() != Some(expected_name.as_str())
+            {
+                return Err("按键已发出，但活动窗口随后发生变化；请检查当前应用状态。".into());
+            }
+            return Ok("已切换到上一个输入框或控件。".into());
         }
 
         // Direct spoken keyboard keys: useful for hands-free navigation and form completion.
@@ -1393,6 +1421,14 @@ mod tests {
         assert!(is_browser_voice_command("浏览器搜索微信使用教程"));
         assert!(is_browser_voice_command("搜索天气"));
         assert!(is_browser_voice_command("刷新"));
+    }
+
+    #[test]
+    fn reverse_tab_phrases_are_explicit_and_bounded() {
+        assert!(is_reverse_tab_command("上一个输入框"));
+        assert!(is_reverse_tab_command("前一个控件"));
+        assert!(!is_reverse_tab_command("删除上一个字符"));
+        assert!(!is_reverse_tab_command("上一个标签"));
     }
 
     #[test]
