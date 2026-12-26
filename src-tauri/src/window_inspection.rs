@@ -17,6 +17,22 @@ fn process_name_from_path(path: &str) -> String {
         .to_string()
 }
 
+/// Executable selectors must match the process name exactly; ordinary selectors
+/// may match a visible window title. This avoids treating "edge" as a match for
+/// unrelated titles or similarly named executables.
+fn window_matches_query(title: &str, process: &str, query: &str) -> bool {
+    let query = query.trim();
+    if query.is_empty() {
+        return false;
+    }
+    if query.to_ascii_lowercase().ends_with(".exe") {
+        process.eq_ignore_ascii_case(query)
+    } else {
+        title.to_lowercase().contains(&query.to_lowercase())
+            || process.eq_ignore_ascii_case(query)
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn process_name(process_id: u32) -> String {
     use winapi::shared::minwindef::DWORD;
@@ -153,6 +169,15 @@ mod tests {
     }
 
     #[test]
+    fn executable_window_selectors_match_only_exact_process_names() {
+        assert!(super::window_matches_query("微信", "WeChat.exe", "WeChat.exe"));
+        assert!(!super::window_matches_query("Microsoft Edge", "msedge.exe", "edge.exe"));
+        assert!(!super::window_matches_query("Edge profile", "chrome.exe", "edge.exe"));
+        assert!(super::window_matches_query("Microsoft Edge", "msedge.exe", "Microsoft Edge"));
+        assert!(!super::window_matches_query("Microsoft Edge", "msedge.exe", ""));
+    }
+
+    #[test]
     fn extracts_process_name_from_windows_and_unix_paths() {
         assert_eq!(process_name_from_path(r"C:\Program Files\Browser\chrome.exe"), "chrome.exe");
         assert_eq!(process_name_from_path("/usr/bin/firefox"), "firefox");
@@ -196,8 +221,7 @@ pub fn manage_window(action: &str, target: Option<&str>) -> Result<String, Strin
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, &mut pid);
         let process = process_name(pid);
-        let haystack = format!("{} {}", title, process).to_lowercase();
-        if haystack.contains(&collector.query) {
+        if window_matches_query(&title, &process, &collector.query) {
             collector.matches.push((hwnd, title, process));
         }
         1
