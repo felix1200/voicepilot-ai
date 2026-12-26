@@ -29,6 +29,10 @@ fn normalize_control_query(query: &str) -> Result<String, String> {
     Ok(normalized.to_string())
 }
 
+fn excel_readback_matches(actual: &str, expected: &str) -> bool {
+    actual == expected
+}
+
 fn limit_text(value: String, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
 }
@@ -94,6 +98,78 @@ pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
     std::thread::spawn(inspect_on_com_thread)
         .join()
         .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
+}
+
+#[cfg(target_os = "windows")]
+fn excel_cell_identity_is_supported(summary: &ControlSummary) -> bool {
+    let kind = summary.control_type.to_ascii_lowercase();
+    let name = summary.name.trim();
+    let supported_kind = kind.contains("dataitem") || kind.contains("cell")
+        || kind.contains("数据项") || kind.contains("单元格");
+    !summary.is_password && !name.is_empty() && name.chars().count() <= 80 && supported_kind
+}
+
+#[cfg(target_os = "windows")]
+fn verify_focused_excel_cell_value_on_com_thread(
+    expected_process_id: u32,
+    expected_value: String,
+) -> Result<String, String> {
+    use uiautomation::{
+        patterns::{UISpreadsheetItemPattern, UIValuePattern},
+        UIAutomation,
+    };
+
+    let automation = UIAutomation::new()
+        .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let element = automation.get_focused_element()
+        .map_err(|_| "无法读取 Excel 当前焦点单元格。".to_string())?;
+    let summary = summarize_element(&element);
+    if summary.process_id != expected_process_id
+        || !summary.is_enabled
+        || summary.is_offscreen
+        || !summary.has_keyboard_focus
+        || !excel_cell_identity_is_supported(&summary)
+        || crate::window_inspection::foreground_process_id() != Some(expected_process_id)
+        || crate::window_inspection::foreground_process_name().as_deref() != Some("excel.exe")
+    {
+        return Err("输入后无法再次确认 Excel 当前焦点仍是原工作表单元格；已停止后续输入。".into());
+    }
+
+    // Excel providers expose different patterns across versions. Accept only an
+    // exact value readback; never infer success from the keyboard call itself.
+    let value_pattern = element.get_pattern::<UIValuePattern>()
+        .ok()
+        .and_then(|pattern| pattern.get_value().ok());
+    if value_pattern.as_deref().is_some_and(|actual| excel_readback_matches(actual, &expected_value)) {
+        return Ok("已从 Excel 单元格 ValuePattern 读取并核对输入值。".into());
+    }
+
+    let formula_pattern = element.get_pattern::<UISpreadsheetItemPattern>()
+        .ok()
+        .and_then(|pattern| pattern.get_formula().ok());
+    if formula_pattern.as_deref().is_some_and(|actual| excel_readback_matches(actual, &expected_value)) {
+        return Ok("已从 Excel 单元格 SpreadsheetItemPattern 读取并核对输入值。".into());
+    }
+
+    if value_pattern.is_some() || formula_pattern.is_some() {
+        return Err("文字已发送到 Excel，但单元格读回内容与预期不完全一致；已停止后续输入，请检查当前单元格。".into());
+    }
+    Err("文字已发送到 Excel，但当前单元格未提供可用的 UI Automation 读回接口；无法确认写入结果，已停止后续输入。".into())
+}
+
+#[cfg(target_os = "windows")]
+pub fn verify_focused_excel_cell_value(
+    expected_process_id: u32,
+    expected_value: String,
+) -> Result<String, String> {
+    std::thread::spawn(move || verify_focused_excel_cell_value_on_com_thread(expected_process_id, expected_value))
+        .join()
+        .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn verify_focused_excel_cell_value(_expected_process_id: u32, _expected_value: String) -> Result<String, String> {
+    Err("Excel 单元格验证仅支持 Windows 桌面版。".into())
 }
 
 #[cfg(target_os = "windows")]
@@ -361,6 +437,13 @@ mod tests {
         assert_eq!(super::normalize_control_query("  保存  ").unwrap(), "保存");
         assert!(super::normalize_control_query("").is_err());
         assert!(super::normalize_control_query(&"x".repeat(81)).is_err());
+    }
+
+    #[test]
+    fn excel_cell_readback_requires_an_exact_match() {
+        assert_eq!(super::excel_readback_matches("hello", "hello"), true);
+        assert_eq!(super::excel_readback_matches("hello", "Hello"), false);
+        assert_eq!(super::excel_readback_matches("hello", "hello "), false);
     }
 
     #[test]
