@@ -14,7 +14,7 @@ VoicePilot AI is a Windows desktop voice assistant designed to help people opera
 
 ## Important limitations
 
-- The planning workspace still creates a **textual review plan**. Separately, explicit multi-step voice requests now route to an experimental typed-action executor limited to focusing a text field, typing into a verified focused field, and invoking an exact named control in the current foreground process. This is not yet a general-purpose desktop agent and has not passed a Windows build/device test.
+- The planning workspace still creates a **textual review plan**. Separately, explicit multi-step voice requests route to an experimental typed-action executor. It can focus an exact text field, type into a verified empty focused field, invoke an exact named control, and send a small allowlist of navigation keys (Tab, Escape, arrows, Home/End and Page Up/Down) to the same foreground process. It cannot yet run cross-app phases or arbitrary keyboard shortcuts. This is not yet a general-purpose desktop agent and has not passed a Windows build/device test.
 - The deterministic voice-command handler supports only a limited set of known command patterns. It is not equivalent to full natural-language desktop control.
 - Some UI Automation actions can confirm focus or a control-state change; invoking a button does not prove that the associated business operation (send, save, submit, payment, etc.) succeeded.
 - A Windows command already in progress may not be interruptible immediately. Session cancellation currently prevents stale queued commands and follow-up capture, but does not guarantee cancellation inside every native action.
@@ -72,6 +72,8 @@ Use one short command at a time. Keep the target application in the foreground u
 | Click a uniquely named visible link | “点击 OpenAI 官网链接” |
 | Inspect current keyboard focus | “当前焦点控件” |
 | Read accessible control names | “读取当前页面” |
+| Move between form controls | “下一个输入框” (deterministic command) / agent-planned Tab navigation
+| Navigate within a page | “向下滚动” / “向上滚动”
 
 For a first test, use harmless commands in this order: switch to Notepad, maximize it, open a browser, search for a harmless query, inspect the current page, find a named link, and only then try a click. Exact phrases supported depend on the active command handler and the app's Windows accessibility tree.
 
