@@ -195,7 +195,19 @@ fn set_focused_excel_cell_value_on_com_thread(expected_process_id: u32, text: St
         || crate::window_inspection::foreground_process_name().as_deref() != Some("excel.exe") {
         return Err("当前焦点不是已确认的 Excel 工作表单元格；没有写入内容。".into());
     }
-    let pattern = element.get_pattern::<UIValuePattern>().map_err(|_| "当前 Excel 单元格没有提供可安全写入的 ValuePattern；没有输入内容。".to_string())?;
+    let pattern = match element.get_pattern::<UIValuePattern>() {
+        Ok(pattern) => pattern,
+        Err(_) => {
+            // Some Excel builds expose the selected cell through the keyboard but
+            // omit UIValuePattern. Use text entry only after the same PID/focus/cell
+            // checks above, then require the existing Excel read-back verifier.
+            use enigo::{Enigo, Keyboard, Settings};
+            let mut enigo = Enigo::new(&Settings::default())
+                .map_err(|e| format!("无法初始化 Excel 键盘输入：{e}"))?;
+            enigo.text(&text).map_err(|e| format!("Excel 单元格输入失败：{e}"))?;
+            return verify_focused_excel_cell_value(expected_process_id, text);
+        }
+    };
     if pattern.is_readonly().unwrap_or(true) { return Err("当前 Excel 单元格为只读状态。".into()); }
     let before = pattern.get_value().map_err(|_| "无法读取 Excel 单元格当前值。".to_string())?;
     if !before.is_empty() { return Err("当前 Excel 单元格已有内容。为避免覆盖，请先选择空白单元格。".into()); }
