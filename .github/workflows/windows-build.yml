@@ -4,9 +4,15 @@ concurrency:
   group: voicepilot-windows-${{ github.ref }}
   cancel-in-progress: true
 
-# Build only when explicitly dispatched, so code commits do not consume runner time.
+# Manual builds remain available. The one-off marker path lets us request a single
+# build from a commit without building on every normal code push.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/build-windows-now"
 
 jobs:
   build:
