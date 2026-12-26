@@ -463,6 +463,14 @@ pub fn find_named_controls(_process_id: u32, _query: String) -> Result<Vec<Contr
     Err("控件查找仅支持 Windows 桌面版。".into())
 }
 
+/// Return only visible, enabled hyperlink controls matching the supplied name.
+pub fn find_named_hyperlinks(process_id: u32, query: String) -> Result<Vec<ControlSummary>, String> {
+    let controls = find_named_controls(process_id, query)?;
+    Ok(controls.into_iter()
+        .filter(|control| control_type_matches("hyperlink", &control.control_type))
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{control_type_matches, limit_text};
