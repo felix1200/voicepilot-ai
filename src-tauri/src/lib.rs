@@ -859,6 +859,8 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 {
                     return Err(format!("第 {} 个单元格输入过程中活动窗口发生变化；后续输入已停止。", index + 1));
                 }
+                ui_automation::verify_focused_excel_cell_value(excel_process_id, (*value).to_string())
+                    .map_err(|error| format!("第 {} 个单元格的文字已发送，但未能完成准确读回核验：{} 后续输入已停止。", index + 1, error))?;
                 if index + 1 < values.len() {
                     enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string())?;
                     if window_inspection::foreground_process_id() != Some(excel_process_id)
@@ -868,7 +870,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     }
                 }
             }
-            return Ok(format!("已向 Excel 当前行发送 {} 个单元格的键盘输入。请检查结果后保存；VoicePilot 不会覆盖或删除工作簿。", values.len()));
+            return Ok(format!("已向 Excel 当前行写入并逐格读回核验 {} 个单元格。请检查结果后保存；VoicePilot 不会覆盖或删除工作簿。", values.len()));
         }
 
         // Generic text entry is allowed only into a verified, focused, non-password text control.
