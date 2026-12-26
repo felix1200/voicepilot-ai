@@ -229,6 +229,23 @@ fn evaluate_action_proposal(proposal: ActionProposal) -> Result<PolicyDecision, 
 
 
 
+fn search_is_explicitly_targeted_at_another_app(lower: &str) -> bool {
+    let Some(search_index) = lower.find("搜索") else { return false; };
+    ["微信", "wechat", "excel", "表格", "工作簿"]
+        .iter()
+        .filter_map(|term| lower.find(term))
+        .any(|app_index| app_index < search_index)
+}
+
+fn is_browser_voice_command(lower: &str) -> bool {
+    lower.contains("浏览器")
+        || lower.contains("网页")
+        || lower.contains("网站")
+        || lower.contains("打开网址")
+        || lower == "刷新"
+        || (lower.contains("搜索") && !search_is_explicitly_targeted_at_another_app(lower))
+}
+
 fn is_supported_browser_process(name: &str) -> bool {
     matches!(
         name.to_ascii_lowercase().as_str(),
@@ -634,9 +651,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
         }
 
         // Browser: open a URL or search phrase without asking the user to type it.
-        if lower.contains("浏览器") || lower.contains("网页") || lower.contains("网站")
-            || lower.contains("搜索") || lower.contains("打开网址") || lower == "刷新"
-        {
+        if is_browser_voice_command(&lower) {
             if lower.contains("新建标签") || lower.contains("新标签") {
                 ensure_browser_foreground()?;
                 shortcut(&mut enigo, Key::T)?;
@@ -1278,6 +1293,17 @@ mod tests {
         assert_eq!(pointer_move_delta("鼠标向上移动"), Some((0, -100)));
         assert_eq!(pointer_move_delta("鼠标向下移动"), Some((0, 100)));
         assert_eq!(pointer_move_delta("打开浏览器"), None);
+    }
+
+    #[test]
+    fn browser_search_routing_respects_an_explicit_other_app_target() {
+        assert!(!is_browser_voice_command("微信搜索张三"));
+        assert!(!is_browser_voice_command("帮我在微信里搜索张三"));
+        assert!(!is_browser_voice_command("excel搜索当前工作表"));
+        assert!(is_browser_voice_command("搜索微信使用教程"));
+        assert!(is_browser_voice_command("浏览器搜索微信使用教程"));
+        assert!(is_browser_voice_command("搜索天气"));
+        assert!(is_browser_voice_command("刷新"));
     }
 
     #[test]
