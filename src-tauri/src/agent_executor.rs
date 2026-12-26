@@ -154,13 +154,15 @@ pub fn validate_agent_plan(mut plan: AgentActionPlan) -> Result<AgentActionPlan,
             }
             AgentAction::PressKey { key } => {
                 *key = key.trim().to_ascii_lowercase();
-                let common_key = matches!(key.as_str(), "tab" | "escape" | "page_up" | "page_down" | "up" | "down" | "left" | "right" | "home" | "end");
-                let excel_key = matches!(key.as_str(), "enter" | "ctrl+page_up" | "ctrl+page_down" | "ctrl+s");
-                if !common_key && !excel_key {
+                let common_key = matches!(key.as_str(), "tab" | "escape" | "page_up" | "page_down" | "up" | "down" | "left" | "right" | "home" | "end" | "enter");
+                let common_shortcut = matches!(key.as_str(), "ctrl+a" | "ctrl+c" | "ctrl+v" | "ctrl+z" | "ctrl+f" | "ctrl+t");
+                let explicit_cut_or_save = matches!(key.as_str(), "ctrl+x" | "ctrl+s");
+                let excel_key = matches!(key.as_str(), "ctrl+page_up" | "ctrl+page_down");
+                if !common_key && !common_shortcut && !explicit_cut_or_save && !excel_key {
                     return Err("按键动作不在允许范围内。".into());
                 }
                 if excel_key && plan.target_process != "excel.exe" {
-                    return Err("Enter、工作表切换和保存快捷键仅允许用于 Excel。".into());
+                    return Err("工作表切换快捷键仅允许用于 Excel。".into());
                 }
             }
         }
@@ -188,11 +190,18 @@ fn press_navigation_key(process_id: u32, process_name: &str, key: &str) -> Resul
         "right" => Key::RightArrow,
         "home" => Key::Home,
         "end" => Key::End,
+        "ctrl+a" => Key::A,
+        "ctrl+c" => Key::C,
+        "ctrl+v" => Key::V,
+        "ctrl+x" => Key::X,
+        "ctrl+z" => Key::Z,
+        "ctrl+f" => Key::F,
+        "ctrl+t" => Key::T,
         "ctrl+s" => Key::S,
         _ => return Err("不支持该导航按键。".into()),
     };
-    if (key == "enter" || key.starts_with("ctrl+")) && !process_name.eq_ignore_ascii_case("excel.exe") {
-        return Err("Enter、工作表切换和保存快捷键仅允许用于 Excel。".into());
+    if (key == "ctrl+page_up" || key == "ctrl+page_down") && !process_name.eq_ignore_ascii_case("excel.exe") {
+        return Err("工作表切换快捷键仅允许用于 Excel。".into());
     }
     let mut enigo = Enigo::new(&Settings::default())
         .map_err(|error| format!("无法初始化键盘控制：{error}"))?;
@@ -305,7 +314,10 @@ pub fn execute_plan(
             }
             AgentAction::PressKey { key } => {
                 if key == "ctrl+s" && !has_positive_intent(&user_task, &["保存", "save"]) {
-                    return Err("只有在任务明确要求保存时，VoicePilot 才会执行 Excel 保存快捷键。".into());
+                    return Err("只有在任务明确要求保存时，VoicePilot 才会执行保存快捷键。".into());
+                }
+                if key == "ctrl+x" && !has_positive_intent(&user_task, &["剪切", "cut"]) {
+                    return Err("只有在任务明确要求剪切时，VoicePilot 才会执行剪切快捷键。".into());
                 }
                 let message = press_navigation_key(
                     expected_process_id, &expected_process_name, key
@@ -420,17 +432,24 @@ mod tests {
     }
 
     #[test]
-    fn excel_sheet_navigation_and_enter_are_excel_only() {
-        let allowed = r#"{"schemaVersion":1,"summary":"切换工作表","targetProcess":"excel.exe","actions":[
-            {"type":"press_key","key":"ctrl+page_down"},
-            {"type":"press_key","key":"ctrl+page_up"},
-            {"type":"press_key","key":"enter"}
+    fn common_enter_and_shortcuts_work_across_apps() {
+        let common = r#"{"schemaVersion":1,"summary":"常用快捷键","targetProcess":"chrome.exe","actions":[
+            {"type":"press_key","key":"enter"},
+            {"type":"press_key","key":"ctrl+a"},
+            {"type":"press_key","key":"ctrl+c"},
+            {"type":"press_key","key":"ctrl+v"},
+            {"type":"press_key","key":"ctrl+z"},
+            {"type":"press_key","key":"ctrl+f"},
+            {"type":"press_key","key":"ctrl+t"}
         ]}"#;
-        let with_save = allowed.replace(r#"{"type":"press_key","key":"enter"}"#, r#"{"type":"press_key","key":"ctrl+s"}"#);
-        assert!(parse(allowed).is_ok());
-        assert!(parse(&with_save).is_ok());
-        let denied = r#"{"schemaVersion":1,"summary":"不允许","targetProcess":"wechat.exe","actions":[{"type":"press_key","key":"enter"}]}"#;
-        assert!(parse(denied).is_err());
+        let excel = r#"{"schemaVersion":1,"summary":"切换工作表","targetProcess":"excel.exe","actions":[
+            {"type":"press_key","key":"ctrl+page_down"},
+            {"type":"press_key","key":"ctrl+page_up"}
+        ]}"#;
+        let non_excel = r#"{"schemaVersion":1,"summary":"不允许","targetProcess":"wechat.exe","actions":[{"type":"press_key","key":"ctrl+page_down"}]}"#;
+        assert!(parse(common).is_ok());
+        assert!(parse(excel).is_ok());
+        assert!(parse(non_excel).is_err());
     }
 
     #[test]
