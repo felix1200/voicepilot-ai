@@ -57,3 +57,28 @@ The Windows build workflow is configured for manual dispatch and version tags. A
 ## Product scope
 
 The first release is a simple Windows desktop voice-control product. The primary launch gate is reliable voice-driven operation of everyday desktop applications—not a web SaaS workspace, account system, payment flow or a general chat interface.
+
+## Voice command quick guide (Chinese)
+
+Use one short command at a time. Keep the target application in the foreground unless the command explicitly switches to an already-open window.
+
+| Goal | Example phrase |
+|---|---|
+| Show open windows | “看看当前窗口” |
+| Switch to an already-open app | “切换到 Chrome” / “切换到微信” |
+| Window controls | “最大化当前窗口” / “最小化当前窗口” / “还原当前窗口” |
+| Find a visible control | “查找保存按钮” |
+| Find a browser link | “查找网页链接 OpenAI” |
+| Click a uniquely named visible link | “点击 OpenAI 官网链接” |
+| Inspect current keyboard focus | “当前焦点控件” |
+| Read accessible control names | “读取当前页面” |
+
+For a first test, use harmless commands in this order: switch to Notepad, maximize it, open a browser, search for a harmless query, inspect the current page, find a named link, and only then try a click. Exact phrases supported depend on the active command handler and the app's Windows accessibility tree.
+
+### Current test boundaries
+
+- Do not assume that a natural-language request spanning multiple apps will run end-to-end. Cross-app phase execution is still under development; for now, issue a separate command after switching to each app.
+- Link lookup only sees links exposed through Windows UI Automation. A page can hide links from that interface, and single-page navigation may not change the title even when it succeeds.
+- Excel and WeChat paths are experimental. Verify each cell or message in the target app; an accepted click is not proof of a saved file or delivered message.
+- If a command reports an ambiguous match, make the target name more specific rather than asking VoicePilot to guess.
+
