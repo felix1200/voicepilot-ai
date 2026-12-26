@@ -144,8 +144,13 @@ pub fn validate_agent_plan(mut plan: AgentActionPlan) -> Result<AgentActionPlan,
             }
             AgentAction::PressKey { key } => {
                 *key = key.trim().to_ascii_lowercase();
-                if !matches!(key.as_str(), "tab" | "escape" | "page_up" | "page_down" | "up" | "down" | "left" | "right" | "home" | "end") {
-                    return Err("按键动作仅允许 Tab、Escape、方向键、Home、End 和翻页键。".into());
+                let common_key = matches!(key.as_str(), "tab" | "escape" | "page_up" | "page_down" | "up" | "down" | "left" | "right" | "home" | "end");
+                let excel_key = matches!(key.as_str(), "enter" | "ctrl+page_up" | "ctrl+page_down");
+                if !common_key && !excel_key {
+                    return Err("按键动作不在允许范围内。".into());
+                }
+                if excel_key && plan.target_process != "excel.exe" {
+                    return Err("Enter 和工作表切换快捷键仅允许用于 Excel。".into());
                 }
             }
         }
@@ -164,8 +169,9 @@ fn press_navigation_key(process_id: u32, process_name: &str, key: &str) -> Resul
     let key_value = match key {
         "tab" => Key::Tab,
         "escape" => Key::Escape,
-        "page_up" => Key::PageUp,
-        "page_down" => Key::PageDown,
+        "page_up" | "ctrl+page_up" => Key::PageUp,
+        "page_down" | "ctrl+page_down" => Key::PageDown,
+        "enter" => Key::Return,
         "up" => Key::UpArrow,
         "down" => Key::DownArrow,
         "left" => Key::LeftArrow,
@@ -174,10 +180,21 @@ fn press_navigation_key(process_id: u32, process_name: &str, key: &str) -> Resul
         "end" => Key::End,
         _ => return Err("不支持该导航按键。".into()),
     };
+    if (key == "enter" || key.starts_with("ctrl+")) && !process_name.eq_ignore_ascii_case("excel.exe") {
+        return Err("Enter 和工作表切换快捷键仅允许用于 Excel。".into());
+    }
     let mut enigo = Enigo::new(&Settings::default())
         .map_err(|error| format!("无法初始化键盘控制：{error}"))?;
-    enigo.key(key_value, Direction::Click)
-        .map_err(|error| format!("按键执行失败：{error}"))?;
+    if key.starts_with("ctrl+") {
+        enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
+        let result = enigo.key(key_value, Direction::Click).map_err(|e| e.to_string());
+        let release = enigo.key(Key::Control, Direction::Release).map_err(|e| e.to_string());
+        result?;
+        release?;
+    } else {
+        enigo.key(key_value, Direction::Click)
+            .map_err(|error| format!("按键执行失败：{error}"))?;
+    }
     if !is_expected_foreground(process_id, process_name) {
         return Err("按键已发出，但活动窗口随后发生变化；请检查当前应用状态。".into());
     }
@@ -350,6 +367,18 @@ mod tests {
         assert!(!super::explicitly_authorized_sensitive_control("delete", "please do not under any circumstances delete this file"));
         assert!(super::explicitly_authorized_sensitive_control("保存", "不要删除文件，但保存当前文档"));
         assert!(super::explicitly_authorized_sensitive_control("打开设置", "打开设置"));
+    }
+
+    #[test]
+    fn excel_sheet_navigation_and_enter_are_excel_only() {
+        let allowed = r#"{"schemaVersion":1,"summary":"切换工作表","targetProcess":"excel.exe","actions":[
+            {"type":"press_key","key":"ctrl+page_down"},
+            {"type":"press_key","key":"ctrl+page_up"},
+            {"type":"press_key","key":"enter"}
+        ]}"#;
+        assert!(parse(allowed).is_ok());
+        let denied = r#"{"schemaVersion":1,"summary":"不允许","targetProcess":"wechat.exe","actions":[{"type":"press_key","key":"enter"}]}"#;
+        assert!(parse(denied).is_err());
     }
 
     #[test]
