@@ -1152,11 +1152,19 @@ fn contains_multiple_app_groups(transcript: &str) -> bool {
     let normalized = transcript.to_lowercase();
     let mentions_multiple_apps =
         app_groups.iter().filter(|group| group.iter().any(|term| normalized.contains(term))).count() > 1;
+    // Treat common transfer verbs as cross-app sequencing too. Users often
+    // omit an explicit "然后" when dictating a hand-off such as "把结果发给微信"
+    // or "把金额记到 Excel". Keep this gate conservative: multiple app groups
+    // must still be named before any transfer marker can block execution.
     let describes_sequential_work =
-        ["然后", "接着", "随后", "依次", "再把", "再到", "复制到", "填入", "录入到", "导入到", "发送到", "切换到"]
+        [
+            "然后", "接着", "随后", "依次", "再把", "再到", "复制到",
+            "粘贴到", "填入", "录入到", "写入到", "写到", "记到",
+            "导入到", "导出到", "发送到", "发给", "转到", "切换到",
+            "and then", "send to", "copy to", "paste into", "write to",
+        ]
             .iter().any(|marker| normalized.contains(marker))
-        || (normalized.contains("first") && normalized.contains("then"))
-        || normalized.contains("and then");
+        || (normalized.contains("first") && normalized.contains("then"));
     mentions_multiple_apps && describes_sequential_work
 }
 
@@ -1423,6 +1431,20 @@ mod tests {
         assert!(is_browser_voice_command("浏览器搜索微信使用教程"));
         assert!(is_browser_voice_command("搜索天气"));
         assert!(is_browser_voice_command("刷新"));
+    }
+
+    #[test]
+    fn cross_app_guard_catches_implicit_data_handoffs() {
+        assert!(contains_multiple_app_groups("搜索网页商品，把价格发给微信里的张三"));
+        assert!(contains_multiple_app_groups("把金额记到 Excel"));
+        assert!(contains_multiple_app_groups("copy the result to Excel"));
+    }
+
+    #[test]
+    fn cross_app_guard_does_not_block_single_app_tasks_or_search_terms() {
+        assert!(!contains_multiple_app_groups("打开浏览器搜索微信使用教程"));
+        assert!(!contains_multiple_app_groups("在微信里搜索张三并发给他"));
+        assert!(!contains_multiple_app_groups("打开 Excel，录入今天的金额"));
     }
 
     #[test]
