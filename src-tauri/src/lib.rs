@@ -242,6 +242,11 @@ fn is_browser_voice_command(lower: &str) -> bool {
         || lower.contains("网页")
         || lower.contains("网站")
         || lower.contains("打开网址")
+        || lower.contains("标签")
+        || lower.contains("滚动到顶部")
+        || lower.contains("滚动到底部")
+        || lower.contains("回到顶部")
+        || lower.contains("到页面底部")
         || lower == "刷新"
         || (lower.contains("搜索") && !search_is_explicitly_targeted_at_another_app(lower))
 }
@@ -691,12 +696,40 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 shortcut(&mut enigo, Key::W)?;
                 return Ok("已关闭当前标签页。".into());
             }
+            if lower.contains("上一个标签") || lower.contains("前一个标签") || lower.contains("上个标签") {
+                ensure_browser_foreground()?;
+                enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
+                let shift_result = enigo.key(Key::Shift, Direction::Press).map_err(|e| e.to_string());
+                if let Err(error) = shift_result {
+                    let _ = enigo.key(Key::Control, Direction::Release);
+                    return Err(error);
+                }
+                let tab_result = enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string());
+                let shift_release = enigo.key(Key::Shift, Direction::Release).map_err(|e| e.to_string());
+                let control_release = enigo.key(Key::Control, Direction::Release).map_err(|e| e.to_string());
+                tab_result?;
+                shift_release?;
+                control_release?;
+                return Ok("已切换到上一个标签页。".into());
+            }
             if lower.contains("下一个标签") || lower.contains("切换标签") {
                 ensure_browser_foreground()?;
                 enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
-                enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string())?;
-                enigo.key(Key::Control, Direction::Release).map_err(|e| e.to_string())?;
+                let tab_result = enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string());
+                let control_release = enigo.key(Key::Control, Direction::Release).map_err(|e| e.to_string());
+                tab_result?;
+                control_release?;
                 return Ok("已切换到下一个标签页。".into());
+            }
+            if lower.contains("滚动到顶部") || lower.contains("回到顶部") || lower.contains("网页顶部") {
+                ensure_browser_foreground()?;
+                enigo.key(Key::Home, Direction::Click).map_err(|e| e.to_string())?;
+                return Ok("网页已滚动到顶部。".into());
+            }
+            if lower.contains("滚动到底部") || lower.contains("到页面底部") || lower.contains("网页底部") {
+                ensure_browser_foreground()?;
+                enigo.key(Key::End, Direction::Click).map_err(|e| e.to_string())?;
+                return Ok("网页已滚动到底部。".into());
             }
             if lower.contains("向下滚动") || lower.contains("往下翻") {
                 ensure_browser_foreground()?;
@@ -1360,6 +1393,14 @@ mod tests {
         assert!(is_browser_voice_command("浏览器搜索微信使用教程"));
         assert!(is_browser_voice_command("搜索天气"));
         assert!(is_browser_voice_command("刷新"));
+    }
+
+    #[test]
+    fn browser_navigation_phrases_route_to_browser_handler() {
+        for phrase in ["切换到上一个标签", "切换到下一个标签", "网页滚动到顶部", "网页滚动到底部"] {
+            assert!(is_browser_voice_command(phrase), "{phrase}");
+        }
+        assert!(!is_browser_voice_command("微信搜索张三"));
     }
 
     #[test]
