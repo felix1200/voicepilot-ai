@@ -755,6 +755,15 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                         Err("微信活动窗口已变化，后续操作已停止，避免把内容输入到其他软件。".into())
                     }
                 };
+                let ensure_wechat_chat_title = || -> Result<(), String> {
+                    ensure_wechat_foreground()?;
+                    let title = window_inspection::foreground_window_title().unwrap_or_default();
+                    if window_inspection::window_title_identifies_contact(&title, recipient) {
+                        Ok(())
+                    } else {
+                        Err(format!("当前微信窗口标题“{}”无法证明聊天对象是“{}”。为避免发错消息，本次未输入或发送消息。请先手动打开该联系人的聊天窗口后重试。", title, recipient))
+                    }
+                };
                 let ensure_wechat_text_focus = || -> Result<(), String> {
                     ensure_wechat_foreground()?;
                     let context = ui_automation::inspect_focused_control()?;
@@ -778,7 +787,9 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 ensure_wechat_foreground()?;
                 thread::sleep(Duration::from_millis(900));
                 ensure_wechat_text_focus()?;
+                ensure_wechat_chat_title()?;
                 if send_requested {
+                    ensure_wechat_chat_title()?;
                     let process_id = window_inspection::foreground_process_id()
                         .ok_or_else(|| "无法确认微信当前活动窗口，因此没有发送消息。".to_string())?;
                     let matches = ui_automation::find_named_controls(process_id, recipient.to_string())?;
