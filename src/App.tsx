@@ -42,7 +42,7 @@ type AgentExecutionResult = { summary: string; completedActions: number; outcome
 function shouldUseDesktopAgent(transcript: string): boolean {
   if (isCrossAppWorkflow(transcript)) return true;
   if (/打开.{0,12}(?:浏览器|微信|excel|记事本|计算器|chrome|edge|word)|切换到.{0,12}(?:微信|excel|记事本|chrome|edge|word)|微信给|给微信|excel记录/i.test(transcript)) return false;
-  return /然后|接着|随后|依次|先.{1,40}(?:再|然后)|帮我完成|帮我处理|从.{1,30}复制到|把.{1,30}(?:填入|录入|复制到)/.test(transcript);
+  return /然后|接着|随后|依次|先.{1,40}(?:再|然后)|帮我完成|帮我处理|从.{1,30}复制到|把.{1,30}(?:填入|录入|复制到)|滚动|向上滑动|向下滑动|scroll\s+(?:up|down)/i.test(transcript);
 }
 
 function isCrossAppWorkflow(transcript: string): boolean {
@@ -56,7 +56,7 @@ function isCrossAppWorkflow(transcript: string): boolean {
     /outlook|邮件客户端/i,
   ];
   const mentionsMultipleApps = appGroups.filter((pattern) => pattern.test(transcript)).length > 1;
-  const describesSequentialWork = /然后|接着|随后|依次|再把|再到|复制到|粘贴到|填入|录入到|写入到|写到|记到|导入到|导出到|发送到|发给|转到|切换到|first.*then|and then|send to|copy to|paste into|write to/i.test(transcript);
+  const describesSequentialWork = /然后|接着|随后|依次|再把|再到|复制到|粘贴到|填入|录入到|写入到|写到|记到|导入到|导出到|发送到|发给|转到|切换到|first.*then|and then|send to|copy to|paste into|write to|\\bto\\b/i.test(transcript);
   return mentionsMultipleApps && describesSequentialWork;
 }
 type SpeechResultLike = { transcript: string };
