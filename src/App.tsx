@@ -56,7 +56,7 @@ function isCrossAppWorkflow(transcript: string): boolean {
     /outlook|邮件客户端/i,
   ];
   const mentionsMultipleApps = appGroups.filter((pattern) => pattern.test(transcript)).length > 1;
-  const describesSequentialWork = /然后|接着|随后|依次|再把|再到|复制到|填入|录入到|导入到|发送到|切换到|first.*then|and then/i.test(transcript);
+  const describesSequentialWork = /然后|接着|随后|依次|再把|再到|复制到|粘贴到|填入|录入到|写入到|写到|记到|导入到|导出到|发送到|发给|转到|切换到|first.*then|and then/i.test(transcript);
   return mentionsMultipleApps && describesSequentialWork;
 }
 type SpeechResultLike = { transcript: string };
