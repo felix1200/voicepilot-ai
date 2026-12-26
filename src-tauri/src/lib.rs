@@ -1140,6 +1140,12 @@ async fn stop_local_ai_server() -> Result<bool, String> {
         .map_err(|e| format!("Local AI shutdown task failed: {e}"))?
 }
 
+fn contains_unsupported_workflow_app(transcript: &str) -> bool {
+    let normalized = transcript.to_lowercase();
+    ["word", "文字处理", "记事本", "notepad", "powerpoint", "幻灯片", "outlook", "邮件客户端"]
+        .iter().any(|term| normalized.contains(term))
+}
+
 fn contains_multiple_app_groups(transcript: &str) -> bool {
     let app_groups = [
         ["浏览器", "网页", "网站", "browser", "webpage", "website", "chrome", "谷歌浏览器", "edge", "微软浏览器"].as_slice(),
@@ -1310,6 +1316,9 @@ async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_execut
         return Err("任务已停止；不会继续读取桌面或生成操作计划。".into());
     }
     if contains_multiple_app_groups(&task) {
+        if contains_unsupported_workflow_app(&task) {
+            return Err("目前跨软件连续执行只支持浏览器、微信和 Excel；检测到其他软件，本次任务未执行。".into());
+        }
         return execute_cross_app_workflow(task).await;
     }
 
@@ -1554,6 +1563,13 @@ mod tests {
         assert!(contains_multiple_app_groups("搜索网页商品，把价格发给微信里的张三"));
         assert!(contains_multiple_app_groups("把网页上的金额记到 Excel"));
         assert!(contains_multiple_app_groups("copy the webpage result to Excel"));
+    }
+
+    #[test]
+    fn unsupported_apps_are_not_silently_mapped_into_supported_workflows() {
+        assert!(contains_unsupported_workflow_app("浏览器搜索信息，然后在 Word 中整理"));
+        assert!(contains_unsupported_workflow_app("微信发消息，然后 Outlook 发邮件"));
+        assert!(!contains_unsupported_workflow_app("浏览器搜索商品，然后记录到 Excel"));
     }
 
     #[test]
