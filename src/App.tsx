@@ -192,26 +192,6 @@ export default function App() {
   }, []);
 
 
-  function speakVoiceFeedback(text: string): Promise<void> {
-    if (!("speechSynthesis" in window)) return Promise.resolve();
-    window.speechSynthesis.cancel();
-    return new Promise(resolve => {
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = voiceLanguage;
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(fallbackTimer);
-        resolve();
-      };
-      const fallbackTimer = window.setTimeout(finish, Math.min(15000, 1500 + text.length * 100));
-      utterance.onend = finish;
-      utterance.onerror = finish;
-      window.speechSynthesis.speak(utterance);
-    });
-  }
-
   async function runVoiceCommand(transcript: string, sessionId: number) {
     if (getPlatformKind() !== "desktop" || !voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) return;
     const commandRunId = ++voiceCommandRunIdRef.current;
@@ -227,7 +207,6 @@ export default function App() {
       if (isCrossAppWorkflow(transcript)) {
         const message = "目前还不能安全地连续操作多个软件。为避免只执行一半或把内容输入错误位置，本次跨应用任务没有执行。你可以先分别说出每个软件中的单独操作。";
         setNotice(message);
-        await speakVoiceFeedback(message);
         return;
       }
 
@@ -242,12 +221,10 @@ export default function App() {
         ? result
         : `${result.message} ${result.outcomes.map((item) => item.message).join("；")}`;
       setNotice(feedback);
-      await speakVoiceFeedback(feedback);
     } catch (error) {
       if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) return;
       const message = String(error);
       setNotice(message);
-      await speakVoiceFeedback(message);
     } finally {
       if (commandRunId === voiceCommandRunIdRef.current) {
         voiceExecutingRef.current = false;
