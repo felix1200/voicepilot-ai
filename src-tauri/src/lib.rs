@@ -13,6 +13,7 @@ mod window_inspection;
 mod ui_automation;
 mod speech_recognition;
 mod tencent_asr;
+mod workflow;
 
 static AGENT_TASK_RUNNING: AtomicBool = AtomicBool::new(false);
 static AGENT_CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -1168,12 +1169,77 @@ fn contains_multiple_app_groups(transcript: &str) -> bool {
     mentions_multiple_apps && describes_sequential_work
 }
 
+
+fn workflow_window_for(app: &workflow::WorkflowApp) -> Result<window_inspection::WindowSummary, String> {
+    let matches: Vec<_> = window_inspection::list_visible_windows().into_iter().filter(|w| {
+        let p = w.process_name.to_ascii_lowercase();
+        match app {
+            workflow::WorkflowApp::Browser => is_supported_browser_process(&p),
+            workflow::WorkflowApp::Wechat => matches!(p.as_str(), "wechat.exe" | "weixin.exe"),
+            workflow::WorkflowApp::Excel => p == "excel.exe",
+        }
+    }).collect();
+    match matches.len() {
+        0 => Err(format!("没有找到已打开的{}窗口。请先打开该软件，再重新说出完整任务。", app.label())),
+        1 => Ok(matches[0].clone()),
+        _ => Err(format!("检测到多个{}窗口。为避免选错目标，请先关闭多余窗口，确保只保留一个目标窗口。", app.label())),
+    }
+}
+
+async fn execute_cross_app_workflow(task: String) -> Result<agent_executor::AgentExecutionResult, String> {
+    let plan = local_ai::LlamaCppProvider::new().generate_workflow_plan(task, &AGENT_CANCEL_REQUESTED).await?;
+    let mut outcomes = Vec::new();
+    let mut completed_phases = 0usize;
+    for (index, phase) in plan.phases.iter().enumerate() {
+        if AGENT_CANCEL_REQUESTED.load(Ordering::SeqCst) {
+            return Err(format!("任务已停止；已完成 {} 个阶段、{} 个动作。", completed_phases, outcomes.len()));
+        }
+        let selected = workflow_window_for(&phase.app).map_err(|e| format!("第 {} 阶段（{}）未执行：{} 已完成 {} 个阶段、{} 个动作。", index + 1, phase.app.label(), e, completed_phases, outcomes.len()))?;
+        window_inspection::manage_window("activate", Some(&selected.title))
+            .map_err(|e| format!("无法切换到{}：{} 已完成 {} 个阶段。", phase.app.label(), e, completed_phases))?;
+        let foreground = window_inspection::foreground_window().ok_or_else(|| "切换应用后无法确认活动窗口。".to_string())?;
+        if foreground.process_id != selected.process_id || !foreground.process_name.eq_ignore_ascii_case(&selected.process_name) {
+            return Err(format!("切换到{}后活动窗口身份不匹配；后续操作已停止。", phase.app.label()));
+        }
+        let context = tauri::async_runtime::spawn_blocking(ui_automation::inspect_focused_control).await
+            .map_err(|e| format!("读取{}界面失败：{e}", phase.app.label()))??;
+        if context.focused.process_id != foreground.process_id || window_inspection::foreground_process_id() != Some(foreground.process_id) {
+            return Err(format!("读取{}界面期间活动窗口发生变化；后续操作已停止。", phase.app.label()));
+        }
+        let context_json = serde_json::to_string(&serde_json::json!({
+            "foregroundProcessId": foreground.process_id,
+            "foregroundProcessName": foreground.process_name.to_ascii_lowercase(),
+            "focused": context.focused,
+            "visibleControls": context.visible_controls
+        })).map_err(|_| "无法整理桌面观察信息。".to_string())?;
+        let phase_plan = local_ai::LlamaCppProvider::new()
+            .generate_action_plan(phase.task.clone(), context_json, &AGENT_CANCEL_REQUESTED).await
+            .map_err(|e| format!("第 {} 阶段（{}）规划失败：{} 已完成 {} 个阶段、{} 个动作。", index + 1, phase.app.label(), e, completed_phases, outcomes.len()))?;
+        if phase_plan.target_process != foreground.process_name.to_ascii_lowercase()
+            || !window_inspection::foreground_window().is_some_and(|w| w.process_id == foreground.process_id && w.process_name.eq_ignore_ascii_case(&foreground.process_name)) {
+            return Err(format!("第 {} 阶段执行前目标窗口发生变化；后续操作已停止。", index + 1));
+        }
+        let phase_task = phase.task.clone();
+        let result = tauri::async_runtime::spawn_blocking(move || agent_executor::execute_plan(
+            phase_plan, phase_task, foreground.process_id, foreground.process_name, &AGENT_CANCEL_REQUESTED
+        )).await.map_err(|e| format!("第 {} 阶段执行线程失败：{e}", index + 1))?;
+        match result {
+            Ok(r) => { outcomes.extend(r.outcomes); completed_phases += 1; }
+            Err(e) => return Err(format!("第 {} 阶段（{}）中止：{} 已完成 {} 个阶段、{} 个动作；后续阶段未执行。", index + 1, phase.app.label(), e, completed_phases, outcomes.len())),
+        }
+    }
+    let completed_actions = outcomes.len();
+    let unverified = outcomes.iter().filter(|o| !o.verified).count();
+    Ok(agent_executor::AgentExecutionResult {
+        summary: plan.summary, completed_actions, outcomes,
+        message: if unverified == 0 { format!("跨软件任务已完成：{} 个阶段、{} 个动作均已验证。", completed_phases, completed_actions) }
+            else { format!("跨软件任务已完成 {} 个阶段、{} 个动作；其中 {} 个动作无法验证应用内最终结果。", completed_phases, completed_actions, unverified) }
+    })
+}
+
 #[tauri::command]
 async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_executor::AgentExecutionResult, String> {
     let task = task.trim().to_string();
-    if contains_multiple_app_groups(&task) {
-        return Err("目前还不能安全地连续操作多个软件。本次跨应用任务没有执行，请先分别说出每个软件中的单独操作。".into());
-    }
     if task.is_empty() || task.chars().count() > 2000 {
         return Err("请说出 1 到 2000 个字符的具体任务。".into());
     }
@@ -1195,6 +1261,9 @@ async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_execut
         .map_err(|e| format!("Local AI startup task failed: {e}"))??;
     if AGENT_CANCEL_REQUESTED.load(Ordering::SeqCst) {
         return Err("任务已停止；不会继续读取桌面或生成操作计划。".into());
+    }
+    if contains_multiple_app_groups(&task) {
+        return execute_cross_app_workflow(task).await;
     }
 
     let foreground = window_inspection::foreground_window()

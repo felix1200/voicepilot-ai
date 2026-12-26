@@ -40,6 +40,7 @@ type Activity = { id: string; task: string; createdAt: number; status: "saved-lo
 type TaskPlan = { summary: string; steps: { title: string; detail: string }[] };
 type AgentExecutionResult = { summary: string; completedActions: number; outcomes: { actionType: string; message: string; verified: boolean }[]; message: string };
 function shouldUseDesktopAgent(transcript: string): boolean {
+  if (isCrossAppWorkflow(transcript)) return true;
   if (/打开.{0,12}(?:浏览器|微信|excel|记事本|计算器|chrome|edge|word)|切换到.{0,12}(?:微信|excel|记事本|chrome|edge|word)|微信给|给微信|excel记录/i.test(transcript)) return false;
   return /然后|接着|随后|依次|先.{1,40}(?:再|然后)|帮我完成|帮我处理|从.{1,30}复制到|把.{1,30}(?:填入|录入|复制到)/.test(transcript);
 }
@@ -200,16 +201,6 @@ export default function App() {
     setTask(transcript);
     setNotice("已听到：“" + transcript + "”。正在执行允许的电脑操作…");
     try {
-      // Do not let the deterministic single-app handlers partially execute a
-      // cross-app request (for example, search in a browser and then fill Excel).
-      // The current agent is intentionally single-process until phase-based execution
-      // can observe and revalidate every app transition.
-      if (isCrossAppWorkflow(transcript)) {
-        const message = "目前还不能安全地连续操作多个软件。为避免只执行一半或把内容输入错误位置，本次跨应用任务没有执行。你可以先分别说出每个软件中的单独操作。";
-        setNotice(message);
-        return;
-      }
-
       // A command already handed to Windows cannot always be interrupted mid-action.
       // The session token prevents stale results and queued commands from continuing afterward.
       const useAgent = shouldUseDesktopAgent(transcript);

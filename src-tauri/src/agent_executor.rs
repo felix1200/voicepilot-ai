@@ -234,8 +234,11 @@ pub fn execute_plan(
                 AgentActionOutcome { action_type: "click_control".into(), message, verified: false }
             }
             AgentAction::TypeIntoFocusedControl { text } => {
-                let message = ui_automation::set_focused_text_value(expected_process_id, text.clone())
-                    .map_err(|error| format!("第 {} 步输入失败；已完成 {} 个动作，后续操作已停止：{}", index + 1, outcomes.len(), error))?;
+                let message = if expected_process_name.eq_ignore_ascii_case("excel.exe") {
+                    ui_automation::set_focused_excel_cell_value(expected_process_id, text.clone())
+                } else {
+                    ui_automation::set_focused_text_value(expected_process_id, text.clone())
+                }.map_err(|error| format!("第 {} 步输入失败；已完成 {} 个动作，后续操作已停止：{}", index + 1, outcomes.len(), error))?;
                 AgentActionOutcome {
                     action_type: "type_into_focused_control".into(),
                     message,

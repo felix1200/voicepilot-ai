@@ -181,6 +181,40 @@ pub fn verify_focused_excel_cell_value(_expected_process_id: u32, _expected_valu
     Err("Excel 单元格验证仅支持 Windows 桌面版。".into())
 }
 
+
+#[cfg(target_os = "windows")]
+fn set_focused_excel_cell_value_on_com_thread(expected_process_id: u32, text: String) -> Result<String, String> {
+    use uiautomation::{patterns::UIValuePattern, UIAutomation};
+    if text.is_empty() || text.chars().count() > 1998 { return Err("Excel 单元格内容必须为 1 到 1998 个字符。".into()); }
+    let automation = UIAutomation::new().map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let element = automation.get_focused_element().map_err(|_| "无法识别 Excel 当前焦点单元格。".to_string())?;
+    let summary = summarize_element(&element);
+    if summary.process_id != expected_process_id || !summary.is_enabled || summary.is_offscreen || !summary.has_keyboard_focus
+        || !excel_cell_identity_is_supported(&summary)
+        || crate::window_inspection::foreground_process_id() != Some(expected_process_id)
+        || crate::window_inspection::foreground_process_name().as_deref() != Some("excel.exe") {
+        return Err("当前焦点不是已确认的 Excel 工作表单元格；没有写入内容。".into());
+    }
+    let pattern = element.get_pattern::<UIValuePattern>().map_err(|_| "当前 Excel 单元格没有提供可安全写入的 ValuePattern；没有输入内容。".to_string())?;
+    if pattern.is_readonly().unwrap_or(true) { return Err("当前 Excel 单元格为只读状态。".into()); }
+    let before = pattern.get_value().map_err(|_| "无法读取 Excel 单元格当前值。".to_string())?;
+    if !before.is_empty() { return Err("当前 Excel 单元格已有内容。为避免覆盖，请先选择空白单元格。".into()); }
+    pattern.set_value(&text).map_err(|_| "Windows 未能写入 Excel 单元格。".to_string())?;
+    let actual = pattern.get_value().map_err(|_| "已尝试写入 Excel 单元格，但无法读回核验。".to_string())?;
+    if actual != text { return Err("Excel 单元格读回值与预期不一致；后续动作已停止。".into()); }
+    if crate::window_inspection::foreground_process_id() != Some(expected_process_id) { return Err("Excel 单元格已写入并读回，但活动窗口随后变化。".into()); }
+    Ok("已将内容写入当前 Excel 单元格，并通过 ValuePattern 读回核验。".into())
+}
+#[cfg(target_os = "windows")]
+pub fn set_focused_excel_cell_value(pid: u32, text: String) -> Result<String, String> {
+    std::thread::spawn(move || set_focused_excel_cell_value_on_com_thread(pid, text))
+        .join().map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
+}
+#[cfg(not(target_os = "windows"))]
+pub fn set_focused_excel_cell_value(_pid: u32, _text: String) -> Result<String, String> {
+    Err("Excel 单元格写入仅支持 Windows 桌面版。".into())
+}
+
 #[cfg(target_os = "windows")]
 fn set_focused_text_value_on_com_thread(
     expected_process_id: u32,
