@@ -201,7 +201,9 @@ fn read_visible_text_on_com_thread(expected_process_id: u32) -> Result<String, S
     let mut seen = std::collections::HashSet::new();
     for element in elements.into_iter().take(80) {
         let summary = summarize_element(&element);
-        if summary.process_id != expected_process_id || summary.is_offscreen || summary.is_password {
+        let kind = summary.control_type.to_ascii_lowercase();
+        if summary.process_id != expected_process_id || summary.is_offscreen || summary.is_password
+            || kind.contains("edit") || kind.contains("编辑") {
             continue;
         }
         let Ok(pattern) = element.get_pattern::<UITextPattern>() else { continue; };
