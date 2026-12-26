@@ -1201,7 +1201,7 @@ async fn execute_cross_app_workflow(task: String) -> Result<agent_executor::Agen
         let selected = match workflow_window_for(&phase.app) {
             Ok(window) => window,
             Err(error) if error.starts_with("没有找到已打开的") => {
-                let launch_result = match phase.app {
+                let launch_result = match &phase.app {
                     workflow::WorkflowApp::Browser => open::that_detached("https://www.google.com"),
                     workflow::WorkflowApp::Wechat => open::that_detached("weixin://"),
                     workflow::WorkflowApp::Excel => open::that_detached("ms-excel:"),
