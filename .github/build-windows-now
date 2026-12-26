@@ -1,3 +1,5 @@
 One-time request to build the VoicePilot AI Windows installer. Change this file again only when another installer build is explicitly requested.
 
 Next requested Windows build: include bounded scroll action and implicit English cross-app handoff fix. 2026-12-26.
+
+Next requested Windows build: include common everyday keyboard shortcuts, Enter, browser new-tab, and explicit cut/save voice commands. 2026-12-26.
