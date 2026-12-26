@@ -104,8 +104,8 @@ pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
 fn excel_cell_identity_is_supported(summary: &ControlSummary) -> bool {
     let kind = summary.control_type.to_ascii_lowercase();
     let name = summary.name.trim();
-    let supported_kind = kind.contains("dataitem") || kind.contains("cell")
-        || kind.contains("数据项") || kind.contains("单元格");
+    let supported_kind = kind.contains("dataitem") || kind.contains("data item")
+        || kind.contains("cell") || kind.contains("数据项") || kind.contains("单元格");
     !summary.is_password && !name.is_empty() && name.chars().count() <= 80 && supported_kind
 }
 
