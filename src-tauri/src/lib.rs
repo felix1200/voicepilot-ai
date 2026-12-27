@@ -417,6 +417,16 @@ fn spoken_safe_button_click_query(spoken: &str) -> Option<&str> {
     Some(query)
 }
 
+fn is_wechat_process_name(name: &str) -> bool {
+    matches!(name.to_ascii_lowercase().as_str(),
+        "wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe")
+}
+
+fn is_supported_edit_control_type(control_type: &str) -> bool {
+    let kind = control_type.to_lowercase();
+    kind.contains("edit") || kind.contains("编辑")
+}
+
 fn is_supported_text_control_type(control_type: &str) -> bool {
     let kind = control_type.to_lowercase();
     kind.contains("edit") || kind.contains("编辑")
@@ -887,10 +897,18 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 shortcut(&mut enigo, Key::F)?;
                 thread::sleep(Duration::from_millis(300));
                 let focus = ui_automation::inspect_focused_control()?.focused;
-                if focus.process_id != process_id || !focus.is_enabled || !focus.has_keyboard_focus
-                    || focus.is_password || !is_supported_text_control_type(&focus.control_type)
+                let focus_process = window_inspection::process_name_for_id(focus.process_id);
+                if !is_wechat_process_name(&focus_process) || !focus.is_enabled
+                    || !focus.has_keyboard_focus || focus.is_password
+                    || !is_supported_edit_control_type(&focus.control_type)
+                    || window_inspection::foreground_process_id() != Some(process_id)
+                    || !matches!(window_inspection::foreground_process_name().as_deref(),
+                        Some("wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe"))
                 {
-                    return Err("无法确认微信联系人搜索框已获得焦点，因此没有输入搜索内容。".into());
+                    return Err(format!(
+                        "无法确认微信搜索输入框已获得焦点（控件类型：{}，所属进程：{}）。为避免输入到聊天窗口或其他软件，本次没有输入搜索内容。",
+                        focus.control_type, focus_process
+                    ));
                 }
                 enigo.text(query).map_err(|e| format!("无法输入微信联系人搜索词：{e}"))?;
                 return Ok(format!("已在微信中搜索“{query}”。请检查搜索结果并选择正确联系人；同名联系人不会自动打开。"));
@@ -1737,6 +1755,18 @@ mod tests {
         assert!(!is_supported_excel_cell_focus("Edit", "Search"));
         assert!(!is_supported_excel_cell_focus("DataItem", ""));
         assert!(!is_supported_excel_cell_focus("DataItem", &"x".repeat(81)));
+    }
+
+    #[test]
+    fn wechat_search_accepts_only_wechat_process_family_and_edit_controls() {
+        assert!(is_wechat_process_name("WeChat.exe"));
+        assert!(is_wechat_process_name("WeChatAppEx.exe"));
+        assert!(is_wechat_process_name("Weixin.exe"));
+        assert!(!is_wechat_process_name("chrome.exe"));
+        assert!(is_supported_edit_control_type("Edit"));
+        assert!(is_supported_edit_control_type("编辑"));
+        assert!(!is_supported_edit_control_type("Document"));
+        assert!(!is_supported_edit_control_type("Button"));
     }
 
     #[test]
