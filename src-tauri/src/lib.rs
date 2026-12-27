@@ -457,7 +457,10 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
         }
 
         // Common window controls are available for any foreground app.
-        let window_action = if lower.contains("最大化") {
+        let window_action = if lower.contains("关闭当前窗口") || lower == "关闭窗口"
+            || lower == "关闭当前应用" || lower == "关闭当前软件" {
+            Some(("close", "关闭"))
+        } else if lower.contains("最大化") {
             Some(("maximize", "最大化"))
         } else if lower.contains("最小化") {
             Some(("minimize", "最小化"))
@@ -481,6 +484,9 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             let candidate = candidate
                 .trim_start_matches("当前")
                 .trim_end_matches("窗口")
+                .trim_end_matches("软件")
+                .trim_end_matches("应用")
+                .trim_end_matches("程序")
                 .trim();
             let target = if candidate.is_empty() || candidate == "当前" { None } else { Some(candidate) };
             return window_inspection::manage_window(action, target);
