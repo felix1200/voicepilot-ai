@@ -60,6 +60,16 @@ fn process_name(process_id: u32) -> String {
 }
 
 #[cfg(target_os = "windows")]
+pub fn process_name_for_id(process_id: u32) -> String {
+    if process_id == 0 { "Unknown".into() } else { process_name(process_id) }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn process_name_for_id(_process_id: u32) -> String {
+    "Unknown".into()
+}
+
+#[cfg(target_os = "windows")]
 pub fn list_visible_windows() -> Vec<WindowSummary> {
     use winapi::shared::minwindef::{BOOL, LPARAM};
     use winapi::shared::windef::HWND;
