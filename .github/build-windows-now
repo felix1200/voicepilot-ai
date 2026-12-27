@@ -14,3 +14,5 @@ Build request: final pre-test package with captured WeChat focus-process validat
 Build request: remove redundant full UI tree scan from WeChat contact search to reduce command latency while retaining strict focus verification. 2026-12-27.
 
 Build request: prioritize the foreground WeChat process and stop scanning additional UI Automation process trees once a unique search edit is found, reducing delay before typing while preserving focus validation. 2026-12-27.
+
+Build request: bound Windows UI Automation waits so stalled WeChat focus lookup returns a clear timeout instead of leaving voice execution hanging; no blind typing on timeout.
