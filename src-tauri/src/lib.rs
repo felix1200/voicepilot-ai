@@ -909,7 +909,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 }
                 shortcut(&mut enigo, Key::F)?;
                 thread::sleep(Duration::from_millis(300));
-                let initial_focus = ui_automation::inspect_focused_control()?.focused;
+                let initial_focus = ui_automation::focused_control_summary()?;
                 let focus_process = window_inspection::process_name_for_id(initial_focus.process_id);
                 if !is_wechat_process_name(&focus_process)
                     || window_inspection::foreground_process_id() != Some(process_id)
