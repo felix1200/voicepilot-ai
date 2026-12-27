@@ -95,16 +95,21 @@ fn summarize_element(element: &uiautomation::UIElement) -> ControlSummary {
 
 #[cfg(target_os = "windows")]
 pub fn focused_control_summary() -> Result<ControlSummary, String> {
+    use std::{sync::mpsc, time::Duration};
     use uiautomation::UIAutomation;
-    std::thread::spawn(|| {
-        let automation = UIAutomation::new()
-            .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
-        let element = automation.get_focused_element()
-            .map_err(|_| "Windows UI Automation could not identify the focused control.".to_string())?;
-        Ok(summarize_element(&element))
-    })
-    .join()
-    .map_err(|_| "Windows UI Automation focus lookup thread stopped unexpectedly.".to_string())?
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let result = (|| {
+            let automation = UIAutomation::new()
+                .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+            let element = automation.get_focused_element()
+                .map_err(|_| "Windows UI Automation could not identify the focused control.".to_string())?;
+            Ok(summarize_element(&element))
+        })();
+        let _ = tx.send(result);
+    });
+    rx.recv_timeout(Duration::from_secs(2))
+        .map_err(|_| "读取微信当前焦点超时（2 秒）。操作已停止，没有输入联系人名称；请检查微信窗口是否无响应。".to_string())?
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -215,9 +220,13 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
 
 #[cfg(target_os = "windows")]
 pub fn focus_unique_edit_control(expected_process_id: u32) -> Result<ControlSummary, String> {
-    std::thread::spawn(move || focus_unique_edit_control_on_com_thread(expected_process_id))
-        .join()
-        .map_err(|_| "Windows UI Automation focus worker thread stopped unexpectedly.".to_string())?
+    use std::{sync::mpsc, time::Duration};
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let _ = tx.send(focus_unique_edit_control_on_com_thread(expected_process_id));
+    });
+    rx.recv_timeout(Duration::from_secs(5))
+        .map_err(|_| "定位并聚焦微信搜索框超时（5 秒）。为避免误输入，VoicePilot 已停止本次操作；请检查微信窗口。".to_string())?
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -250,9 +259,13 @@ fn verify_focused_edit_value_on_com_thread(expected_process_id: u32, expected_va
 
 #[cfg(target_os = "windows")]
 pub fn verify_focused_edit_value(expected_process_id: u32, expected_value: String) -> Result<Option<String>, String> {
-    std::thread::spawn(move || verify_focused_edit_value_on_com_thread(expected_process_id, expected_value))
-        .join()
-        .map_err(|_| "Windows UI Automation verification worker thread stopped unexpectedly.".to_string())?
+    use std::{sync::mpsc, time::Duration};
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let _ = tx.send(verify_focused_edit_value_on_com_thread(expected_process_id, expected_value));
+    });
+    rx.recv_timeout(Duration::from_secs(2))
+        .map_err(|_| "输入后核对微信搜索框超时（2 秒）。请检查搜索框是否已收到文字。".to_string())?
 }
 
 #[cfg(not(target_os = "windows"))]
