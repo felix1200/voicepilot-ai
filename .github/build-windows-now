@@ -18,3 +18,5 @@ Build request: prioritize the foreground WeChat process and stop scanning additi
 Build request: bound Windows UI Automation waits so stalled WeChat focus lookup returns a clear timeout instead of leaving voice execution hanging; no blind typing on timeout.
 
 Build request: package the bounded UI Automation timeouts and focused-control-only generic text entry fix from main; preserve foreground process and editable non-password focus verification.
+
+Build request: replace full WeChat UI Automation tree enumeration with bounded retries against the current Ctrl+F keyboard-focus element; retain process, enabled, non-password, and editable/search identity checks. 2026-12-27.
