@@ -933,20 +933,18 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                         focus.control_type, confirmed_process
                     ));
                 }
-                shortcut(&mut enigo, Key::A)?;
-                enigo.text(query).map_err(|e| format!("无法输入微信联系人搜索词：{e}"))?;
                 if window_inspection::foreground_process_id() != Some(process_id)
                     || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
                 {
-                    return Err("搜索词输入期间微信活动窗口发生变化；请检查当前窗口，后续操作已停止。".into());
+                    return Err("写入搜索词前微信活动窗口发生变化；本次没有输入内容。".into());
                 }
-                let readback = ui_automation::verify_focused_edit_value(focus.process_id, query.to_string())?;
-                let verification = if readback.is_some() {
-                    "搜索框内容已读回核对。"
-                } else {
-                    "当前微信版本未提供搜索框内容读回接口，请检查搜索结果。"
-                };
-                return Ok(format!("已向微信搜索框输入“{query}”。{verification}同名联系人不会自动打开，请确认后再选择。"));
+                let write_result = ui_automation::set_focused_edit_text_value(focus.process_id, query.to_string())?;
+                if window_inspection::foreground_process_id() != Some(process_id)
+                    || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
+                {
+                    return Err("搜索词写入后微信活动窗口发生变化；请检查当前窗口，后续操作已停止。".into());
+                }
+                return Ok(format!("{write_result} 同名联系人不会自动打开，请确认后再选择。"));
             }
             let recipient = ["给微信", "微信给", "给联系人", "发给"]
                 .iter().find_map(|marker| spoken.find(marker).map(|i| {
