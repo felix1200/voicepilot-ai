@@ -7,3 +7,4 @@ Next requested Windows build: include common everyday keyboard shortcuts, Enter,
 Build request: explicit WeChat contact search voice command, safe focus validation, and parser tests.
 
 Build request: guarded Excel next/previous worksheet navigation and voice command to close the current window with close-request verification.
+Build request: retest guarded Excel worksheet navigation after rejecting unrelated data-entry phrases.
