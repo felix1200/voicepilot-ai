@@ -11,3 +11,4 @@ Build request: retest guarded Excel worksheet navigation after rejecting unrelat
 Build request: accept confirmed WeChat search-box focus from WeChat child processes while keeping strict edit-control and foreground-window validation.
 
 Build request: final pre-test package with captured WeChat focus-process validation and case-insensitive Excel UI Automation foreground checks. 2026-12-27.
+Build request: remove redundant full UI tree scan from WeChat contact search to reduce command latency while retaining strict focus verification. 2026-12-27.
