@@ -9,3 +9,5 @@ Build request: explicit WeChat contact search voice command, safe focus validati
 Build request: guarded Excel next/previous worksheet navigation and voice command to close the current window with close-request verification.
 Build request: retest guarded Excel worksheet navigation after rejecting unrelated data-entry phrases.
 Build request: accept confirmed WeChat search-box focus from WeChat child processes while keeping strict edit-control and foreground-window validation.
+
+Build request: final pre-test package with captured WeChat focus-process validation and case-insensitive Excel UI Automation foreground checks. 2026-12-27.
