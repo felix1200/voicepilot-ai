@@ -352,10 +352,9 @@ fn parse_wechat_contact_search(spoken: &str) -> Option<&str> {
         "微信里搜索", "微信中搜索", "微信搜索", "搜索联系人", "搜索好友",
     ];
     let trimmed = spoken.trim();
-    let (_, prefix) = PREFIXES.iter()
-        .filter_map(|prefix| trimmed.find(prefix).map(|index| (index, *prefix)))
-        .min_by_key(|(index, prefix)| *index + usize::MAX - prefix.len())?;
-    let query = trimmed[trimmed.find(prefix)? + prefix.len()..]
+    let (index, prefix) = PREFIXES.iter()
+        .find_map(|prefix| trimmed.find(prefix).map(|index| (index, *prefix)))?;
+    let query = trimmed[index + prefix.len()..]
         .trim()
         .trim_end_matches("联系人")
         .trim_end_matches("好友")
