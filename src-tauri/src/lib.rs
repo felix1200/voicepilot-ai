@@ -348,6 +348,13 @@ fn split_explicit_send_suffix(message: &str) -> (&str, bool) {
 
 fn excel_sheet_navigation_direction(spoken: &str) -> Option<bool> {
     let lower = spoken.to_lowercase();
+    // A sheet-name phrase inside an unrelated instruction (for example,
+    // "Excel录入下一个工作表") is not a navigation command.
+    if ["录入", "输入", "填写", "保存", "删除", "重命名", "查找"]
+        .iter().any(|verb| lower.contains(verb))
+    {
+        return None;
+    }
     let next = [
         "切换到下一个工作表", "切换到下一工作表", "下一个工作表",
         "下一张工作表", "后一个工作表", "下一个sheet", "下一张sheet",
