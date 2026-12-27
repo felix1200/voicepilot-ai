@@ -422,6 +422,10 @@ fn is_wechat_process_name(name: &str) -> bool {
         "wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe")
 }
 
+fn is_excel_process_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case("excel.exe")
+}
+
 fn is_supported_edit_control_type(control_type: &str) -> bool {
     let kind = control_type.to_lowercase();
     kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框")
@@ -1049,14 +1053,19 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 page_result?;
                 release_result?;
                 if window_inspection::foreground_process_id() != Some(excel_process_id)
-                    || window_inspection::foreground_process_name().as_deref() != Some("excel.exe")
+                    || !window_inspection::foreground_process_name().as_deref().is_some_and(is_excel_process_name)
                 {
                     return Err("切换按键已发出，但 Excel 活动窗口发生变化；请检查当前工作表。".into());
                 }
                 return Ok(if next_sheet { "已切换到 Excel 下一个工作表。" } else { "已切换到 Excel 上一个工作表。" }.into());
             }
-            open::that_detached("ms-excel:").map_err(|e| format!("无法启动 Excel：{e}"))?;
-            thread::sleep(Duration::from_millis(2200));
+            let excel_is_foreground = window_inspection::foreground_process_name()
+                .as_deref().is_some_and(is_excel_process_name);
+            if !excel_is_foreground {
+                open::that_detached("ms-excel:").map_err(|e| format!("无法启动 Excel：{e}"))?;
+                wait_for_foreground_process(&["excel.exe"], "Excel")?;
+                thread::sleep(Duration::from_millis(350));
+            }
             let data = ["记录数据", "记录", "录入", "填写", "输入", "excel"]
                 .iter().filter_map(|marker| spoken.find(marker).map(|i| &spoken[i + marker.len()..]))
                 .map(str::trim).find(|value| !value.is_empty()).unwrap_or("");
@@ -1068,7 +1077,9 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             if values.is_empty() {
                 return Err("没有识别到要写入 Excel 的数据。".into());
             }
-            wait_for_foreground_process(&["excel.exe"], "Excel")?;
+            if !is_excel_process_name(&window_inspection::foreground_process_name().unwrap_or_default()) {
+                return Err("Excel 没有处于前台，数据录入已取消。".into());
+            }
             let excel_process_id = window_inspection::foreground_process_id()
                 .ok_or_else(|| "无法确认 Excel 活动窗口的进程 ID。".to_string())?;
             for (index, value) in values.iter().enumerate() {
@@ -1667,6 +1678,14 @@ mod tests {
         assert_eq!(excel_sheet_navigation_direction("Excel上一张工作表"), Some(false));
         assert_eq!(excel_sheet_navigation_direction("Excel录入下一个工作表"), None);
         assert_eq!(excel_sheet_navigation_direction("Excel保存工作簿"), None);
+    }
+
+    #[test]
+    fn excel_process_name_is_matched_case_insensitively() {
+        assert!(is_excel_process_name("EXCEL.EXE"));
+        assert!(is_excel_process_name("excel.exe"));
+        assert!(!is_excel_process_name("excel-helper.exe"));
+        assert!(!is_excel_process_name("chrome.exe"));
     }
 
     #[test]
