@@ -346,6 +346,29 @@ fn split_explicit_send_suffix(message: &str) -> (&str, bool) {
     }
 }
 
+fn parse_wechat_contact_search(spoken: &str) -> Option<&str> {
+    const PREFIXES: [&str; 8] = [
+        "搜索微信联系人", "在微信里搜索", "在微信中搜索",
+        "微信里搜索", "微信中搜索", "微信搜索", "搜索联系人", "搜索好友",
+    ];
+    let trimmed = spoken.trim();
+    let (_, prefix) = PREFIXES.iter()
+        .filter_map(|prefix| trimmed.find(prefix).map(|index| (index, *prefix)))
+        .min_by_key(|(index, prefix)| *index + usize::MAX - prefix.len())?;
+    let query = trimmed[trimmed.find(prefix)? + prefix.len()..]
+        .trim()
+        .trim_end_matches("联系人")
+        .trim_end_matches("好友")
+        .trim();
+    if query.is_empty() || query.chars().count() > 80
+        || query.contains("然后") || query.contains("再")
+        || query.starts_with("不要") || query.starts_with("别")
+    {
+        return None;
+    }
+    Some(query)
+}
+
 fn spoken_safe_button_click_query(spoken: &str) -> Option<&str> {
     let mut text = spoken.trim();
     for prefix in ["请帮我", "麻烦你", "帮我", "请"] {
@@ -821,6 +844,26 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
         if lower.contains("微信") || lower.contains("wechat") {
             open::that_detached("weixin://").map_err(|e| format!("无法启动微信：{e}"))?;
             thread::sleep(Duration::from_millis(1800));
+            if let Some(query) = parse_wechat_contact_search(spoken) {
+                wait_for_foreground_process(&["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"], "微信")?;
+                let process_id = window_inspection::foreground_process_id()
+                    .ok_or_else(|| "无法确认微信活动窗口的进程 ID。".to_string())?;
+                if !matches!(window_inspection::foreground_process_name().as_deref(),
+                    Some("wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe"))
+                {
+                    return Err("微信没有处于前台，联系人搜索已取消。".into());
+                }
+                shortcut(&mut enigo, Key::F)?;
+                thread::sleep(Duration::from_millis(300));
+                let focus = ui_automation::inspect_focused_control()?.focused;
+                if focus.process_id != process_id || !focus.is_enabled || !focus.has_keyboard_focus
+                    || focus.is_password || !is_supported_text_control_type(&focus.control_type)
+                {
+                    return Err("无法确认微信联系人搜索框已获得焦点，因此没有输入搜索内容。".into());
+                }
+                enigo.text(query).map_err(|e| format!("无法输入微信联系人搜索词：{e}"))?;
+                return Ok(format!("已在微信中搜索“{query}”。请检查搜索结果并选择正确联系人；同名联系人不会自动打开。"));
+            }
             let recipient = ["给微信", "微信给", "给联系人", "发给"]
                 .iter().find_map(|marker| spoken.find(marker).map(|i| {
                     let rest = spoken[i + marker.len()..].trim();
@@ -1511,6 +1554,17 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wechat_contact_search_extracts_only_explicit_search_phrases() {
+        assert_eq!(parse_wechat_contact_search("微信搜索张三"), Some("张三"));
+        assert_eq!(parse_wechat_contact_search("在微信里搜索产品讨论群"), Some("产品讨论群"));
+        assert_eq!(parse_wechat_contact_search("搜索微信联系人李四"), Some("李四"));
+        assert_eq!(parse_wechat_contact_search("微信中搜索张三联系人"), Some("张三"));
+        assert_eq!(parse_wechat_contact_search("微信搜索"), None);
+        assert_eq!(parse_wechat_contact_search("微信搜索不要删除文件"), None);
+        assert_eq!(parse_wechat_contact_search("打开微信"), None);
+    }
 
     #[test]
     fn wechat_sends_only_when_the_user_explicitly_requests_it() {
