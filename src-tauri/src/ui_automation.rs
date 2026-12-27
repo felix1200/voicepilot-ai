@@ -260,7 +260,7 @@ fn verify_focused_excel_cell_value_on_com_thread(
         || !summary.has_keyboard_focus
         || !excel_cell_identity_is_supported(&summary)
         || crate::window_inspection::foreground_process_id() != Some(expected_process_id)
-        || crate::window_inspection::foreground_process_name().as_deref() != Some("excel.exe")
+        || !crate::window_inspection::foreground_process_name().as_deref().is_some_and(|name| name.eq_ignore_ascii_case("excel.exe"))
     {
         return Err("输入后无法再次确认 Excel 当前焦点仍是原工作表单元格；已停止后续输入。".into());
     }
@@ -379,7 +379,7 @@ fn set_focused_excel_cell_value_on_com_thread(expected_process_id: u32, text: St
     if summary.process_id != expected_process_id || !summary.is_enabled || summary.is_offscreen || !summary.has_keyboard_focus
         || !excel_cell_identity_is_supported(&summary)
         || crate::window_inspection::foreground_process_id() != Some(expected_process_id)
-        || crate::window_inspection::foreground_process_name().as_deref() != Some("excel.exe") {
+        || !crate::window_inspection::foreground_process_name().as_deref().is_some_and(|name| name.eq_ignore_ascii_case("excel.exe")) {
         return Err("当前焦点不是已确认的 Excel 工作表单元格；没有写入内容。".into());
     }
     let pattern = match element.get_pattern::<UIValuePattern>() {
