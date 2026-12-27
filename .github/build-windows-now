@@ -5,3 +5,5 @@ Next requested Windows build: include bounded scroll action and implicit English
 Next requested Windows build: include common everyday keyboard shortcuts, Enter, browser new-tab, and explicit cut/save voice commands. 2026-12-26.
 
 Build request: explicit WeChat contact search voice command, safe focus validation, and parser tests.
+
+Build request: guarded Excel next/previous worksheet navigation and voice command to close the current window with close-request verification.
