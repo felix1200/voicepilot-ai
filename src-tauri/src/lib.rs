@@ -346,6 +346,25 @@ fn split_explicit_send_suffix(message: &str) -> (&str, bool) {
     }
 }
 
+fn excel_sheet_navigation_direction(spoken: &str) -> Option<bool> {
+    let lower = spoken.to_lowercase();
+    let next = [
+        "切换到下一个工作表", "切换到下一工作表", "下一个工作表",
+        "下一张工作表", "后一个工作表", "下一个sheet", "下一张sheet",
+    ];
+    let previous = [
+        "切换到上一个工作表", "切换到上一工作表", "上一个工作表",
+        "上一张工作表", "前一个工作表", "上一个sheet", "上一张sheet",
+    ];
+    if next.iter().any(|phrase| lower.contains(phrase)) {
+        Some(true)
+    } else if previous.iter().any(|phrase| lower.contains(phrase)) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 fn parse_wechat_contact_search(spoken: &str) -> Option<&str> {
     const PREFIXES: [&str; 8] = [
         "搜索微信联系人", "在微信里搜索", "在微信中搜索",
@@ -950,6 +969,23 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
 
         // Excel: launch workbook app and fill the active row with spoken values.
         if lower.contains("excel") || lower.contains("表格") || lower.contains("工作簿") || lower.contains("记录数据") {
+            if let Some(next_sheet) = excel_sheet_navigation_direction(spoken) {
+                let excel_process_id = window_inspection::foreground_process_id()
+                    .filter(|_| window_inspection::foreground_process_name().as_deref() == Some("excel.exe"))
+                    .ok_or_else(|| "请先把 Excel 窗口切换到前台，再说切换工作表；本次没有向其他软件发送按键。".to_string())?;
+                enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
+                let page_key = if next_sheet { Key::PageDown } else { Key::PageUp };
+                let page_result = enigo.key(page_key, Direction::Click).map_err(|e| e.to_string());
+                let release_result = enigo.key(Key::Control, Direction::Release).map_err(|e| e.to_string());
+                page_result?;
+                release_result?;
+                if window_inspection::foreground_process_id() != Some(excel_process_id)
+                    || window_inspection::foreground_process_name().as_deref() != Some("excel.exe")
+                {
+                    return Err("切换按键已发出，但 Excel 活动窗口发生变化；请检查当前工作表。".into());
+                }
+                return Ok(if next_sheet { "已切换到 Excel 下一个工作表。" } else { "已切换到 Excel 上一个工作表。" }.into());
+            }
             open::that_detached("ms-excel:").map_err(|e| format!("无法启动 Excel：{e}"))?;
             thread::sleep(Duration::from_millis(2200));
             let data = ["记录数据", "记录", "录入", "填写", "输入", "excel"]
@@ -1553,6 +1589,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn excel_sheet_navigation_requires_an_explicit_direction_and_target() {
+        assert_eq!(excel_sheet_navigation_direction("Excel切换到下一个工作表"), Some(true));
+        assert_eq!(excel_sheet_navigation_direction("Excel下一张工作表"), Some(true));
+        assert_eq!(excel_sheet_navigation_direction("Excel切换到上一个工作表"), Some(false));
+        assert_eq!(excel_sheet_navigation_direction("Excel上一张工作表"), Some(false));
+        assert_eq!(excel_sheet_navigation_direction("Excel录入下一个工作表"), None);
+        assert_eq!(excel_sheet_navigation_direction("Excel保存工作簿"), None);
+    }
 
     #[test]
     fn wechat_contact_search_extracts_only_explicit_search_phrases() {
