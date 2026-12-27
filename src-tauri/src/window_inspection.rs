@@ -194,13 +194,15 @@ pub fn manage_window(action: &str, target: Option<&str>) -> Result<String, Strin
     use winapi::um::winuser::{
         EnumWindows, GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW,
         GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow, ShowWindow,
-        IsIconic, IsZoomed, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+        IsIconic, IsZoomed, IsWindow, PostMessageW, WM_CLOSE,
+        SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
     };
 
     let command = match action {
-        "maximize" => SW_MAXIMIZE,
-        "minimize" => SW_MINIMIZE,
-        "restore" | "activate" => SW_RESTORE,
+        "maximize" => Some(SW_MAXIMIZE),
+        "minimize" => Some(SW_MINIMIZE),
+        "restore" | "activate" => Some(SW_RESTORE),
+        "close" => None,
         _ => return Err("不支持的窗口操作。".into()),
     };
 
@@ -242,9 +244,20 @@ pub fn manage_window(action: &str, target: Option<&str>) -> Result<String, Strin
     if hwnd.is_null() {
         return Err("无法识别要操作的窗口。".into());
     }
+    if action == "close" {
+        unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0); }
+        std::thread::sleep(std::time::Duration::from_millis(350));
+        let closed = unsafe { IsWindow(hwnd) == 0 };
+        return if closed {
+            Ok("已关闭目标窗口。".into())
+        } else {
+            Ok("已向目标窗口发送关闭请求；窗口仍然存在，可能正在等待保存确认或其他提示，请检查屏幕。".into())
+        };
+    }
+
     unsafe {
         let _ = SetForegroundWindow(hwnd);
-        ShowWindow(hwnd, command);
+        ShowWindow(hwnd, command.expect("non-close actions have a window command"));
     }
     std::thread::sleep(std::time::Duration::from_millis(180));
     let verified = unsafe {
