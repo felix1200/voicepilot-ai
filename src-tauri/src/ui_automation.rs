@@ -103,6 +103,15 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
     }
     let automation = UIAutomation::new()
         .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    if let Ok(current) = automation.get_focused_element() {
+        let summary = summarize_element(&current);
+        let kind = summary.control_type.to_ascii_lowercase();
+        if summary.process_id == expected_process_id && summary.is_enabled
+            && summary.has_keyboard_focus && !summary.is_password
+            && (kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框")) {
+            return Ok(summary);
+        }
+    }
     let elements = automation.create_matcher()
         .process_id(expected_process_id)
         .depth(7)
