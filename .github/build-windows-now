@@ -12,3 +12,5 @@ Build request: accept confirmed WeChat search-box focus from WeChat child proces
 
 Build request: final pre-test package with captured WeChat focus-process validation and case-insensitive Excel UI Automation foreground checks. 2026-12-27.
 Build request: remove redundant full UI tree scan from WeChat contact search to reduce command latency while retaining strict focus verification. 2026-12-27.
+
+Build request: prioritize the foreground WeChat process and stop scanning additional UI Automation process trees once a unique search edit is found, reducing delay before typing while preserving focus validation. 2026-12-27.
