@@ -881,10 +881,20 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             });
         }
 
-        // WeChat: send only when the spoken instruction explicitly requests it.
+        // WeChat: reuse the current WeChat window when it is already foregrounded.
+        // Opening the protocol URL on every command can create/focus a second window
+        // and needlessly delay commands that are already inside WeChat.
         if lower.contains("微信") || lower.contains("wechat") {
-            open::that_detached("weixin://").map_err(|e| format!("无法启动微信：{e}"))?;
-            thread::sleep(Duration::from_millis(1800));
+            let wechat_is_foreground = window_inspection::foreground_process_name()
+                .as_deref().is_some_and(is_wechat_process_name);
+            if !wechat_is_foreground {
+                open::that_detached("weixin://").map_err(|e| format!("无法启动微信：{e}"))?;
+                wait_for_foreground_process(
+                    &["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"],
+                    "微信",
+                )?;
+                thread::sleep(Duration::from_millis(350));
+            }
             if let Some(query) = parse_wechat_contact_search(spoken) {
                 wait_for_foreground_process(&["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"], "微信")?;
                 let process_id = window_inspection::foreground_process_id()
@@ -975,11 +985,14 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     ensure_wechat_foreground()?;
                     let context = ui_automation::inspect_focused_control()?;
                     let focused = context.focused;
-                    if focused.process_id != wechat_process_id
+                    let focused_process = window_inspection::process_name_for_id(focused.process_id);
+                    if !is_wechat_process_name(&focused_process)
                         || !focused.is_enabled || !focused.has_keyboard_focus
                         || focused.is_password || !is_supported_text_control_type(&focused.control_type)
                     {
-                        return Err("无法确认微信中已聚焦的普通文本输入框，后续输入已停止。".into());
+                        return Err(format!(
+                            "无法确认微信中已聚焦的普通文本输入框（控件进程：{focused_process}），后续输入已停止。"
+                        ));
                     }
                     Ok(())
                 };
@@ -1654,6 +1667,16 @@ mod tests {
         assert_eq!(excel_sheet_navigation_direction("Excel上一张工作表"), Some(false));
         assert_eq!(excel_sheet_navigation_direction("Excel录入下一个工作表"), None);
         assert_eq!(excel_sheet_navigation_direction("Excel保存工作簿"), None);
+    }
+
+    #[test]
+    fn wechat_process_family_accepts_supported_desktop_processes() {
+        assert!(is_wechat_process_name("WeChat.exe"));
+        assert!(is_wechat_process_name("Weixin.exe"));
+        assert!(is_wechat_process_name("WeChatAppEx.exe"));
+        assert!(is_wechat_process_name("WeChatApp.exe"));
+        assert!(!is_wechat_process_name("chrome.exe"));
+        assert!(!is_wechat_process_name("wechat-helper.exe"));
     }
 
     #[test]
