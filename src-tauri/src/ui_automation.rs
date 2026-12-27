@@ -120,14 +120,18 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
     if expected_process_id == 0 {
         return Err("无法确认微信搜索输入框所属进程。".into());
     }
-    // WeChat may host its visible main window and search/edit controls in
-    // different processes. Search both the focused control's process and the
-    // foreground window process, but never accept controls outside this pair.
-    let mut candidate_process_ids = vec![expected_process_id];
-    if let Some(foreground_process_id) = crate::window_inspection::foreground_process_id() {
-        if foreground_process_id != 0 && !candidate_process_ids.contains(&foreground_process_id) {
-            candidate_process_ids.push(foreground_process_id);
+    // Prefer the foreground window process. WeChat may expose its search
+    // control there even when the initially focused element belongs to a
+    // companion process. Never accept controls outside these verified PIDs.
+    let foreground_pid = crate::window_inspection::foreground_process_id();
+    let mut candidate_process_ids = Vec::new();
+    if let Some(pid) = foreground_pid {
+        if pid != 0 {
+            candidate_process_ids.push(pid);
         }
+    }
+    if expected_process_id != 0 && !candidate_process_ids.contains(&expected_process_id) {
+        candidate_process_ids.push(expected_process_id);
     }
 
     let automation = UIAutomation::new()
@@ -142,8 +146,12 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
         }
     }
 
-    let mut edits = Vec::new();
-    let mut search_edit_indices = Vec::new();
+    // Search one process at a time and stop as soon as exactly one explicitly
+    // named search edit is found. The old implementation scanned both process
+    // trees before choosing, adding up to another full UIA timeout to every
+    // successful WeChat search.
+    let mut fallback_edits = Vec::new();
+    let mut selected_search_edit = None;
     for process_id in candidate_process_ids.iter().copied() {
         let elements = automation.create_matcher()
             .process_id(process_id)
@@ -152,6 +160,8 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
             .find_all()
             .map_err(|_| "无法枚举微信当前界面的输入控件。".to_string())?;
 
+        let mut process_edits = Vec::new();
+        let mut process_search_edits = Vec::new();
         for element in elements {
             let summary = summarize_element(&element);
             let kind = summary.control_type.to_ascii_lowercase();
@@ -161,23 +171,31 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
                 continue;
             }
             let identity = format!("{} {} {}", summary.name, summary.automation_id, summary.class_name).to_lowercase();
-            if identity.contains("search") || identity.contains("搜索") {
-                search_edit_indices.push(edits.len());
+            let is_search = identity.contains("search") || identity.contains("搜索");
+            process_edits.push((element, summary));
+            if is_search {
+                process_search_edits.push(process_edits.len() - 1);
             }
-            edits.push((element, summary));
         }
+
+        if process_search_edits.len() == 1 {
+            selected_search_edit = Some(process_edits.remove(process_search_edits[0]));
+            break;
+        }
+        if process_search_edits.len() > 1 {
+            return Err("微信界面存在多个可见搜索输入框，无法唯一确认目标。".into());
+        }
+        fallback_edits.extend(process_edits);
     }
 
-    let (target, _) = if search_edit_indices.len() == 1 {
-        edits.remove(search_edit_indices[0])
-    } else if search_edit_indices.len() > 1 {
-        return Err("微信界面存在多个可见搜索输入框，无法唯一确认目标。".into());
-    } else if edits.len() == 1 {
-        edits.remove(0)
-    } else if edits.is_empty() {
+    let (target, _) = if let Some(search_edit) = selected_search_edit {
+        search_edit
+    } else if fallback_edits.len() == 1 {
+        fallback_edits.remove(0)
+    } else if fallback_edits.is_empty() {
         return Err("微信当前界面没有暴露可聚焦的搜索编辑框。".into());
     } else {
-        return Err(format!("微信当前界面有 {} 个可见输入框，且无法从辅助信息中唯一识别搜索框。", edits.len()));
+        return Err(format!("微信当前界面有 {} 个可见输入框，且无法从辅助信息中唯一识别搜索框。", fallback_edits.len()));
     };
 
     target.set_focus()
