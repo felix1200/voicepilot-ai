@@ -903,8 +903,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 wait_for_foreground_process(&["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"], "微信")?;
                 let process_id = window_inspection::foreground_process_id()
                     .ok_or_else(|| "无法确认微信活动窗口的进程 ID。".to_string())?;
-                if !matches!(window_inspection::foreground_process_name().as_deref(),
-                    Some("wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe"))
+                if !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
                 {
                     return Err("微信没有处于前台，联系人搜索已取消。".into());
                 }
@@ -914,8 +913,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 let focus_process = window_inspection::process_name_for_id(initial_focus.process_id);
                 if !is_wechat_process_name(&focus_process)
                     || window_inspection::foreground_process_id() != Some(process_id)
-                    || !matches!(window_inspection::foreground_process_name().as_deref(),
-                        Some("wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe"))
+                    || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
                 {
                     return Err(format!(
                         "按下微信搜索快捷键后，当前焦点不属于微信（控件进程：{}）。本次没有输入搜索内容。",
@@ -969,7 +967,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 let ensure_wechat_foreground = || -> Result<(), String> {
                     let process_name = window_inspection::foreground_process_name();
                     if window_inspection::foreground_process_id() == Some(wechat_process_id)
-                        && matches!(process_name.as_deref(), Some("wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe"))
+                        && process_name.as_deref().is_some_and(is_wechat_process_name)
                     {
                         Ok(())
                     } else {
@@ -1103,7 +1101,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 }
                 enigo.text(value).map_err(|e| format!("Excel 单元格输入失败：{e}"))?;
                 if window_inspection::foreground_process_id() != Some(excel_process_id)
-                    || window_inspection::foreground_process_name().as_deref() != Some("excel.exe")
+                    || !window_inspection::foreground_process_name().as_deref().is_some_and(is_excel_process_name)
                 {
                     return Err(format!("第 {} 个单元格输入过程中活动窗口发生变化；后续输入已停止。", index + 1));
                 }
