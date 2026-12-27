@@ -1128,8 +1128,10 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             if text.is_empty() {
                 return Err("请说出要输入的具体文字。".into());
             }
-            let context = ui_automation::inspect_focused_control()?;
-            let focused = context.focused;
+            // Text entry needs only the current keyboard-focus owner. Avoid the
+            // full visible-control tree scan here: rich chat composers (including
+            // WeChat) can expose large/custom trees and stall otherwise simple dictation.
+            let focused = ui_automation::focused_control_summary()?;
             let is_text_control = is_supported_text_control_type(&focused.control_type);
             if !focused.is_enabled || !focused.has_keyboard_focus || focused.is_password
                 || !is_text_control || focused.process_id == 0
