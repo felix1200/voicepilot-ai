@@ -111,7 +111,7 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
         .map_err(|_| "无法枚举微信当前界面的输入控件。".to_string())?;
 
     let mut edits = Vec::new();
-    let mut search_edits = Vec::new();
+    let mut search_edit_indices = Vec::new();
     for element in elements {
         let summary = summarize_element(&element);
         let kind = summary.control_type.to_ascii_lowercase();
@@ -122,14 +122,14 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
         }
         let identity = format!("{} {} {}", summary.name, summary.automation_id, summary.class_name).to_lowercase();
         if identity.contains("search") || identity.contains("搜索") {
-            search_edits.push((element.clone(), summary.clone()));
+            search_edit_indices.push(edits.len());
         }
         edits.push((element, summary));
     }
 
-    let (target, _) = if search_edits.len() == 1 {
-        search_edits.remove(0)
-    } else if search_edits.len() > 1 {
+    let (target, _) = if search_edit_indices.len() == 1 {
+        edits.remove(search_edit_indices[0])
+    } else if search_edit_indices.len() > 1 {
         return Err("微信界面存在多个可见搜索输入框，无法唯一确认目标。".into());
     } else if edits.len() == 1 {
         edits.remove(0)
