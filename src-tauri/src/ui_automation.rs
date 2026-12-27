@@ -241,6 +241,76 @@ fn verify_focused_edit_value_on_com_thread(expected_process_id: u32, expected_va
 }
 
 #[cfg(target_os = "windows")]
+fn set_focused_edit_text_value_on_com_thread(
+    expected_process_id: u32,
+    text: String,
+) -> Result<String, String> {
+    use uiautomation::{patterns::UIValuePattern, UIAutomation};
+
+    if expected_process_id == 0 || text.is_empty() {
+        return Err("微信搜索词为空或目标进程无效；没有写入文字。".into());
+    }
+    let automation = UIAutomation::new()
+        .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let element = automation.get_focused_element()
+        .map_err(|_| "无法读取微信当前键盘焦点；没有写入搜索词。".to_string())?;
+    let summary = summarize_element(&element);
+    let kind = summary.control_type.to_ascii_lowercase();
+    if summary.process_id != expected_process_id
+        || !summary.is_enabled
+        || !summary.has_keyboard_focus
+        || summary.is_password
+        || !(kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框"))
+        || crate::window_inspection::foreground_process_id()
+            .is_none_or(|pid| !crate::window_inspection::process_name_for_id(pid).to_ascii_lowercase().contains("wechat") && !crate::window_inspection::process_name_for_id(pid).to_ascii_lowercase().contains("weixin"))
+    {
+        return Err(format!(
+            "搜索文字写入前焦点校验失败（控件：{}，类型：{}，进程：{}）；未写入。",
+            summary.name, summary.control_type, summary.process_id
+        ));
+    }
+
+    let pattern = element.get_pattern::<UIValuePattern>()
+        .map_err(|_| "微信搜索框不支持 UI Automation 文本写入；本次没有输入搜索词。".to_string())?;
+    if pattern.is_readonly().unwrap_or(true) {
+        return Err("微信搜索框被报告为只读；本次没有输入搜索词。".into());
+    }
+    pattern.set_value(&text)
+        .map_err(|_| "Windows 未能将搜索词写入微信搜索框。".to_string())?;
+    let actual = pattern.get_value()
+        .map_err(|_| "搜索词已提交，但无法从微信搜索框读回核验。".to_string())?;
+    if actual != text {
+        return Err(format!(
+            "微信搜索框读回内容与语音搜索词不一致（读回 {} 个字符，预期 {} 个字符）；后续操作已停止。",
+            actual.chars().count(), text.chars().count()
+        ));
+    }
+    if crate::window_inspection::foreground_process_id().is_none_or(|pid| pid == 0) {
+        return Err("写入后无法确认活动窗口；请检查微信搜索框。".into());
+    }
+    Ok("已通过 Windows UI Automation 写入微信搜索词，并精确读回核验。".into())
+}
+
+#[cfg(target_os = "windows")]
+pub fn set_focused_edit_text_value(
+    expected_process_id: u32,
+    text: String,
+) -> Result<String, String> {
+    use std::{sync::mpsc, time::Duration};
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let _ = tx.send(set_focused_edit_text_value_on_com_thread(expected_process_id, text));
+    });
+    rx.recv_timeout(Duration::from_secs(3))
+        .map_err(|_| "向微信搜索框写入文字超时（3 秒）；请检查搜索框，未继续执行。".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_focused_edit_text_value(_expected_process_id: u32, _text: String) -> Result<String, String> {
+    Err("微信搜索框文本写入仅支持 Windows 桌面版。".into())
+}
+
+#[cfg(target_os = "windows")]
 pub fn verify_focused_edit_value(expected_process_id: u32, expected_value: String) -> Result<Option<String>, String> {
     use std::{sync::mpsc, time::Duration};
     let (tx, rx) = mpsc::sync_channel(1);
