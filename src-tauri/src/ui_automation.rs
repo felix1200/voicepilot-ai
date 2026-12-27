@@ -123,9 +123,9 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
         }
     }
 
-    let mut edits: Vec<(uiautomation::UIElement, ControlSummary)> = Vec::new();
+    let mut edits = Vec::new();
     let mut search_edit_indices = Vec::new();
-    for process_id in candidate_process_ids {
+    for process_id in candidate_process_ids.iter().copied() {
         let elements = automation.create_matcher()
             .process_id(process_id)
             .depth(7)
@@ -168,23 +168,12 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
         .map_err(|_| "请求聚焦后无法重新读取微信键盘焦点。".to_string())?;
     let summary = summarize_element(&focused);
     let kind = summary.control_type.to_ascii_lowercase();
-    if !candidate_process_ids_for_verification(expected_process_id).contains(&summary.process_id)
+    if !candidate_process_ids.contains(&summary.process_id)
         || !summary.is_enabled || !summary.has_keyboard_focus || summary.is_password
         || !(kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框")) {
         return Err("已请求聚焦微信搜索输入框，但重新检查时未确认该输入框持有键盘焦点。".into());
     }
     Ok(summary)
-}
-
-#[cfg(target_os = "windows")]
-fn candidate_process_ids_for_verification(expected_process_id: u32) -> Vec<u32> {
-    let mut ids = vec![expected_process_id];
-    if let Some(foreground_process_id) = crate::window_inspection::foreground_process_id() {
-        if foreground_process_id != 0 && !ids.contains(&foreground_process_id) {
-            ids.push(foreground_process_id);
-        }
-    }
-    ids
 }
 
 #[cfg(target_os = "windows")]
