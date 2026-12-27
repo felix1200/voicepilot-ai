@@ -926,8 +926,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     || !focus.has_keyboard_focus || focus.is_password
                     || !is_supported_edit_control_type(&focus.control_type)
                     || window_inspection::foreground_process_id() != Some(process_id)
-                    || !matches!(window_inspection::foreground_process_name().as_deref(),
-                        Some("wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe"))
+                    || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
                 {
                     return Err(format!(
                         "重新聚焦后仍无法确认微信搜索输入框（控件类型：{}，所属进程：{}）。本次没有输入搜索内容。",
@@ -937,8 +936,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 shortcut(&mut enigo, Key::A)?;
                 enigo.text(query).map_err(|e| format!("无法输入微信联系人搜索词：{e}"))?;
                 if window_inspection::foreground_process_id() != Some(process_id)
-                    || !matches!(window_inspection::foreground_process_name().as_deref(),
-                        Some("wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe"))
+                    || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
                 {
                     return Err("搜索词输入期间微信活动窗口发生变化；请检查当前窗口，后续操作已停止。".into());
                 }
@@ -1110,7 +1108,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 if index + 1 < values.len() {
                     enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string())?;
                     if window_inspection::foreground_process_id() != Some(excel_process_id)
-                        || window_inspection::foreground_process_name().as_deref() != Some("excel.exe")
+                        || !window_inspection::foreground_process_name().as_deref().is_some_and(is_excel_process_name)
                     {
                         return Err(format!("第 {} 个单元格输入后活动窗口发生变化；后续输入已停止。", index + 1));
                     }
