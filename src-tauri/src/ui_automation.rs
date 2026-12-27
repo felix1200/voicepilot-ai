@@ -94,6 +94,79 @@ fn summarize_element(element: &uiautomation::UIElement) -> ControlSummary {
 }
 
 #[cfg(target_os = "windows")]
+fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<ControlSummary, String> {
+    use std::{thread, time::Duration};
+    use uiautomation::UIAutomation;
+
+    if expected_process_id == 0 {
+        return Err("无法确认微信搜索输入框所属进程。".into());
+    }
+    let automation = UIAutomation::new()
+        .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let elements = automation.create_matcher()
+        .process_id(expected_process_id)
+        .depth(7)
+        .timeout(1500)
+        .find_all()
+        .map_err(|_| "无法枚举微信当前界面的输入控件。".to_string())?;
+
+    let mut edits = Vec::new();
+    let mut search_edits = Vec::new();
+    for element in elements {
+        let summary = summarize_element(&element);
+        let kind = summary.control_type.to_ascii_lowercase();
+        let is_edit = kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框");
+        if summary.process_id != expected_process_id || !is_edit
+            || !summary.is_enabled || summary.is_offscreen || summary.is_password {
+            continue;
+        }
+        let identity = format!("{} {} {}", summary.name, summary.automation_id, summary.class_name).to_lowercase();
+        if identity.contains("search") || identity.contains("搜索") {
+            search_edits.push((element.clone(), summary.clone()));
+        }
+        edits.push((element, summary));
+    }
+
+    let (target, _) = if search_edits.len() == 1 {
+        search_edits.remove(0)
+    } else if search_edits.len() > 1 {
+        return Err("微信界面存在多个可见搜索输入框，无法唯一确认目标。".into());
+    } else if edits.len() == 1 {
+        edits.remove(0)
+    } else if edits.is_empty() {
+        return Err("微信当前界面没有暴露可聚焦的搜索编辑框。".into());
+    } else {
+        return Err(format!("微信当前界面有 {} 个可见输入框，且无法从辅助信息中唯一识别搜索框。", edits.len()));
+    };
+
+    target.set_focus()
+        .map_err(|_| "已定位微信搜索输入框，但 Windows 未能将键盘焦点转移到该控件。".to_string())?;
+    thread::sleep(Duration::from_millis(120));
+    let focused = automation.get_focused_element()
+        .map_err(|_| "请求聚焦后无法重新读取微信键盘焦点。".to_string())?;
+    let summary = summarize_element(&focused);
+    let kind = summary.control_type.to_ascii_lowercase();
+    if summary.process_id != expected_process_id || !summary.is_enabled
+        || !summary.has_keyboard_focus || summary.is_password
+        || !(kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框")) {
+        return Err("已请求聚焦微信搜索输入框，但重新检查时未确认该输入框持有键盘焦点。".into());
+    }
+    Ok(summary)
+}
+
+#[cfg(target_os = "windows")]
+pub fn focus_unique_edit_control(expected_process_id: u32) -> Result<ControlSummary, String> {
+    std::thread::spawn(move || focus_unique_edit_control_on_com_thread(expected_process_id))
+        .join()
+        .map_err(|_| "Windows UI Automation focus worker thread stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn focus_unique_edit_control(_expected_process_id: u32) -> Result<ControlSummary, String> {
+    Err("输入框焦点控制仅支持 Windows 桌面版。".into())
+}
+
+#[cfg(target_os = "windows")]
 pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
     std::thread::spawn(inspect_on_com_thread)
         .join()
