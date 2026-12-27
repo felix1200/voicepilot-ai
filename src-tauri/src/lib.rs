@@ -424,7 +424,7 @@ fn is_wechat_process_name(name: &str) -> bool {
 
 fn is_supported_edit_control_type(control_type: &str) -> bool {
     let kind = control_type.to_lowercase();
-    kind.contains("edit") || kind.contains("编辑")
+    kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框")
 }
 
 fn is_supported_text_control_type(control_type: &str) -> bool {
@@ -896,9 +896,21 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 }
                 shortcut(&mut enigo, Key::F)?;
                 thread::sleep(Duration::from_millis(300));
-                let focus = ui_automation::inspect_focused_control()?.focused;
-                let focus_process = window_inspection::process_name_for_id(focus.process_id);
-                if !is_wechat_process_name(&focus_process) || !focus.is_enabled
+                let initial_focus = ui_automation::inspect_focused_control()?.focused;
+                let focus_process = window_inspection::process_name_for_id(initial_focus.process_id);
+                if !is_wechat_process_name(&focus_process)
+                    || window_inspection::foreground_process_id() != Some(process_id)
+                    || !matches!(window_inspection::foreground_process_name().as_deref(),
+                        Some("wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe"))
+                {
+                    return Err(format!(
+                        "按下微信搜索快捷键后，当前焦点不属于微信（控件进程：{}）。本次没有输入搜索内容。",
+                        focus_process
+                    ));
+                }
+                let focus = ui_automation::focus_unique_edit_control(initial_focus.process_id)?;
+                let confirmed_process = window_inspection::process_name_for_id(focus.process_id);
+                if !is_wechat_process_name(&confirmed_process) || !focus.is_enabled
                     || !focus.has_keyboard_focus || focus.is_password
                     || !is_supported_edit_control_type(&focus.control_type)
                     || window_inspection::foreground_process_id() != Some(process_id)
@@ -906,8 +918,8 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                         Some("wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe"))
                 {
                     return Err(format!(
-                        "无法确认微信搜索输入框已获得焦点（控件类型：{}，所属进程：{}）。为避免输入到聊天窗口或其他软件，本次没有输入搜索内容。",
-                        focus.control_type, focus_process
+                        "重新聚焦后仍无法确认微信搜索输入框（控件类型：{}，所属进程：{}）。本次没有输入搜索内容。",
+                        focus.control_type, confirmed_process
                     ));
                 }
                 enigo.text(query).map_err(|e| format!("无法输入微信联系人搜索词：{e}"))?;
