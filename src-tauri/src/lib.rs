@@ -1044,7 +1044,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
         if lower.contains("excel") || lower.contains("表格") || lower.contains("工作簿") || lower.contains("记录数据") {
             if let Some(next_sheet) = excel_sheet_navigation_direction(spoken) {
                 let excel_process_id = window_inspection::foreground_process_id()
-                    .filter(|_| window_inspection::foreground_process_name().as_deref() == Some("excel.exe"))
+                    .filter(|_| window_inspection::foreground_process_name().as_deref().is_some_and(is_excel_process_name))
                     .ok_or_else(|| "请先把 Excel 窗口切换到前台，再说切换工作表；本次没有向其他软件发送按键。".to_string())?;
                 enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
                 let page_key = if next_sheet { Key::PageDown } else { Key::PageUp };
@@ -1084,7 +1084,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 .ok_or_else(|| "无法确认 Excel 活动窗口的进程 ID。".to_string())?;
             for (index, value) in values.iter().enumerate() {
                 if window_inspection::foreground_process_id() != Some(excel_process_id)
-                    || window_inspection::foreground_process_name().as_deref() != Some("excel.exe")
+                    || !window_inspection::foreground_process_name().as_deref().is_some_and(is_excel_process_name)
                 {
                     return Err(format!("填写第 {} 个单元格前，Excel 活动窗口已变化；后续输入已停止。", index + 1));
                 }
