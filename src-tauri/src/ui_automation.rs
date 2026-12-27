@@ -94,6 +94,25 @@ fn summarize_element(element: &uiautomation::UIElement) -> ControlSummary {
 }
 
 #[cfg(target_os = "windows")]
+pub fn focused_control_summary() -> Result<ControlSummary, String> {
+    use uiautomation::UIAutomation;
+    std::thread::spawn(|| {
+        let automation = UIAutomation::new()
+            .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+        let element = automation.get_focused_element()
+            .map_err(|_| "Windows UI Automation could not identify the focused control.".to_string())?;
+        Ok(summarize_element(&element))
+    })
+    .join()
+    .map_err(|_| "Windows UI Automation focus lookup thread stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn focused_control_summary() -> Result<ControlSummary, String> {
+    Err("输入框焦点检查仅支持 Windows 桌面版。".into())
+}
+
+#[cfg(target_os = "windows")]
 fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<ControlSummary, String> {
     use std::{thread, time::Duration};
     use uiautomation::UIAutomation;
