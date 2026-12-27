@@ -261,8 +261,10 @@ fn set_focused_edit_text_value_on_com_thread(
         || !summary.has_keyboard_focus
         || summary.is_password
         || !(kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框"))
-        || crate::window_inspection::foreground_process_id()
-            .is_none_or(|pid| !crate::window_inspection::process_name_for_id(pid).to_ascii_lowercase().contains("wechat") && !crate::window_inspection::process_name_for_id(pid).to_ascii_lowercase().contains("weixin"))
+        || !crate::window_inspection::foreground_process_name().as_deref().is_some_and(|name| {
+            matches!(name.to_ascii_lowercase().as_str(),
+                "wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe")
+        })
     {
         return Err(format!(
             "搜索文字写入前焦点校验失败（控件：{}，类型：{}，进程：{}）；未写入。",
@@ -285,8 +287,11 @@ fn set_focused_edit_text_value_on_com_thread(
             actual.chars().count(), text.chars().count()
         ));
     }
-    if crate::window_inspection::foreground_process_id().is_none_or(|pid| pid == 0) {
-        return Err("写入后无法确认活动窗口；请检查微信搜索框。".into());
+    if !crate::window_inspection::foreground_process_name().as_deref().is_some_and(|name| {
+        matches!(name.to_ascii_lowercase().as_str(),
+            "wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe")
+    }) {
+        return Err("写入后微信不再处于前台；请检查搜索框，后续操作已停止。".into());
     }
     Ok("已通过 Windows UI Automation 写入微信搜索词，并精确读回核验。".into())
 }
