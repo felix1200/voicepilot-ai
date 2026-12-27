@@ -167,6 +167,41 @@ pub fn focus_unique_edit_control(_expected_process_id: u32) -> Result<ControlSum
 }
 
 #[cfg(target_os = "windows")]
+fn verify_focused_edit_value_on_com_thread(expected_process_id: u32, expected_value: String) -> Result<Option<String>, String> {
+    use uiautomation::{patterns::UIValuePattern, UIAutomation};
+    let automation = UIAutomation::new()
+        .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let element = automation.get_focused_element()
+        .map_err(|_| "输入搜索词后无法重新读取微信焦点。".to_string())?;
+    let summary = summarize_element(&element);
+    let kind = summary.control_type.to_ascii_lowercase();
+    if summary.process_id != expected_process_id || !summary.is_enabled
+        || !summary.has_keyboard_focus || summary.is_password
+        || !(kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框")) {
+        return Err("输入搜索词后，微信搜索框不再持有键盘焦点。".into());
+    }
+    let value = element.get_pattern::<UIValuePattern>()
+        .ok()
+        .and_then(|pattern| pattern.get_value().ok());
+    if value.as_deref().is_some_and(|actual| actual != expected_value) {
+        return Err("微信搜索框读回的内容与语音搜索词不一致；请检查搜索框。".into());
+    }
+    Ok(value)
+}
+
+#[cfg(target_os = "windows")]
+pub fn verify_focused_edit_value(expected_process_id: u32, expected_value: String) -> Result<Option<String>, String> {
+    std::thread::spawn(move || verify_focused_edit_value_on_com_thread(expected_process_id, expected_value))
+        .join()
+        .map_err(|_| "Windows UI Automation verification worker thread stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn verify_focused_edit_value(_expected_process_id: u32, _expected_value: String) -> Result<Option<String>, String> {
+    Err("输入框内容验证仅支持 Windows 桌面版。".into())
+}
+
+#[cfg(target_os = "windows")]
 pub fn inspect_focused_control() -> Result<DesktopControlContext, String> {
     std::thread::spawn(inspect_on_com_thread)
         .join()
