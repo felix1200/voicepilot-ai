@@ -1790,6 +1790,7 @@ mod tests {
         assert!(!is_wechat_process_name("chrome.exe"));
         assert!(is_supported_edit_control_type("Edit"));
         assert!(is_supported_edit_control_type("编辑"));
+        assert!(is_supported_edit_control_type("文本框"));
         assert!(!is_supported_edit_control_type("Document"));
         assert!(!is_supported_edit_control_type("Button"));
     }
