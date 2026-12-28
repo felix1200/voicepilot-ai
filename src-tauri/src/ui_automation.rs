@@ -31,7 +31,7 @@ pub fn is_wechat_search_control_summary(summary: &ControlSummary) -> bool {
 
 #[cfg(test)]
 mod wechat_search_control_tests {
-    use super::{is_wechat_search_control, ControlSummary};
+    use super::{is_wechat_search_control_summary, ControlSummary};
 
     fn control(name: &str, kind: &str, automation_id: &str) -> ControlSummary {
         ControlSummary {
