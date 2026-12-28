@@ -262,7 +262,7 @@ fn verify_focused_edit_value_on_com_thread(expected_process_id: u32, expected_va
     let kind = summary.control_type.to_ascii_lowercase();
     if summary.process_id != expected_process_id || !summary.is_enabled
         || !summary.has_keyboard_focus || summary.is_password
-        || !(kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框")) {
+        || !is_wechat_search_control_summary(&summary) {
         return Err("输入搜索词后，微信搜索框不再持有键盘焦点。".into());
     }
     let value = element.get_pattern::<UIValuePattern>()
@@ -306,7 +306,7 @@ fn set_focused_edit_text_value_on_com_thread(
     }
 
     let pattern = element.get_pattern::<UIValuePattern>()
-        .map_err(|_| "微信搜索框不支持 UI Automation 文本写入；本次没有输入搜索词。".to_string())?;
+        .map_err(|_| "WECHAT_SEARCH_KEYBOARD_FALLBACK:当前微信搜索控件不支持 UI Automation 直接写值。".to_string())?;
     if pattern.is_readonly().unwrap_or(true) {
         return Err("微信搜索框被报告为只读；本次没有输入搜索词。".into());
     }
