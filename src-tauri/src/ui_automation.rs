@@ -29,6 +29,14 @@ pub fn is_wechat_search_control_summary(summary: &ControlSummary) -> bool {
     is_edit || is_named_search
 }
 
+/// A missing UIA value is not proof of a successful write, but it is not a
+/// mismatch either: the caller must separately verify that focus stayed on
+/// the identified search control and tell the user that visual confirmation
+/// is still needed.
+fn wechat_search_readback_is_consistent(actual: Option<&str>, expected: &str) -> bool {
+    actual.map_or(true, |value| value == expected)
+}
+
 #[cfg(test)]
 mod wechat_search_control_tests {
     use super::{is_wechat_search_control_summary, ControlSummary};
@@ -57,6 +65,13 @@ mod wechat_search_control_tests {
         assert!(is_wechat_search_control_summary(&control("Search", "Custom", "")));
         assert!(is_wechat_search_control_summary(&control("", "Custom", "搜索输入框")));
         assert!(!is_wechat_search_control_summary(&control("工具栏", "Custom", "")));
+    }
+
+    #[test]
+    fn missing_wechat_value_readback_is_not_mistaken_for_a_mismatch() {
+        assert!(super::wechat_search_readback_is_consistent(Some("张三"), "张三"));
+        assert!(super::wechat_search_readback_is_consistent(None, "张三"));
+        assert!(!super::wechat_search_readback_is_consistent(Some("李四"), "张三"));
     }
 }
 
@@ -273,7 +288,7 @@ fn verify_focused_edit_value_on_com_thread(expected_process_id: u32, expected_va
     let value = element.get_pattern::<UIValuePattern>()
         .ok()
         .and_then(|pattern| pattern.get_value().ok());
-    if value.as_deref().is_some_and(|actual| actual != expected_value) {
+    if !wechat_search_readback_is_consistent(value.as_deref(), &expected_value) {
         return Err("微信搜索框读回的内容与语音搜索词不一致；请检查搜索框。".into());
     }
     // None means this WeChat build keeps keyboard focus on the verified search
