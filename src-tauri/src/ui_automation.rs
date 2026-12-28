@@ -14,6 +14,52 @@ pub struct ControlSummary {
     pub is_password: bool,
 }
 
+/// WeChat versions may expose the search field as a custom UIA control rather
+/// than the standard Edit control. Accept that only when its accessible
+/// identity explicitly says "search"/"搜索"; a generic custom control is not
+/// sufficient evidence that typing is safe.
+fn is_wechat_search_control(summary: &ControlSummary) -> bool {
+    let kind = summary.control_type.to_ascii_lowercase();
+    let identity = format!(
+        "{} {} {}",
+        summary.name, summary.automation_id, summary.class_name
+    ).to_ascii_lowercase();
+    let is_edit = kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框");
+    let is_named_search = identity.contains("search") || identity.contains("搜索");
+    is_edit || is_named_search
+}
+
+#[cfg(test)]
+mod wechat_search_control_tests {
+    use super::{is_wechat_search_control, ControlSummary};
+
+    fn control(name: &str, kind: &str, automation_id: &str) -> ControlSummary {
+        ControlSummary {
+            name: name.into(),
+            control_type: kind.into(),
+            automation_id: automation_id.into(),
+            class_name: String::new(),
+            process_id: 42,
+            is_enabled: true,
+            is_offscreen: false,
+            has_keyboard_focus: true,
+            is_password: false,
+        }
+    }
+
+    #[test]
+    fn accepts_standard_edit_search_fields() {
+        assert!(is_wechat_search_control(&control("搜索", "Edit", "")));
+    }
+
+    #[test]
+    fn accepts_custom_controls_only_with_explicit_search_identity() {
+        assert!(is_wechat_search_control(&control("Search", "Custom", "")));
+        assert!(is_wechat_search_control(&control("", "Custom", "搜索输入框")));
+        assert!(!is_wechat_search_control(&control("工具栏", "Custom", "")));
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopControlContext {
@@ -148,15 +194,11 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
         let element = automation.get_focused_element()
             .map_err(|_| "按下微信搜索快捷键后，Windows 无法读取当前键盘焦点。".to_string())?;
         let summary = summarize_element(&element);
-        let kind = summary.control_type.to_ascii_lowercase();
-        let identity = format!("{} {} {}", summary.name, summary.automation_id, summary.class_name).to_lowercase();
-        let is_edit = kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框");
-        let is_named_search = identity.contains("search") || identity.contains("搜索");
         let valid = allowed_process_ids.contains(&summary.process_id)
             && summary.is_enabled
             && summary.has_keyboard_focus
             && !summary.is_password
-            && (is_edit || is_named_search);
+            && is_wechat_search_control(&summary);
         last_summary = Some(summary.clone());
 
         if !valid {
@@ -168,20 +210,12 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
         let confirmed = automation.get_focused_element()
             .map_err(|_| "检查微信搜索框时无法再次读取键盘焦点。".to_string())?;
         let confirmed_summary = summarize_element(&confirmed);
-        let confirmed_kind = confirmed_summary.control_type.to_ascii_lowercase();
-        let confirmed_identity = format!("{} {} {}", confirmed_summary.name, confirmed_summary.automation_id, confirmed_summary.class_name).to_lowercase();
-        let confirmed_is_edit = confirmed_kind.contains("edit")
-            || confirmed_kind.contains("编辑")
-            || confirmed_kind.contains("文本框");
-        let confirmed_is_named_search = confirmed_identity.contains("search")
-            || confirmed_identity.contains("搜索");
-
         if confirmed_summary.process_id == summary.process_id
             && allowed_process_ids.contains(&confirmed_summary.process_id)
             && confirmed_summary.is_enabled
             && confirmed_summary.has_keyboard_focus
             && !confirmed_summary.is_password
-            && (confirmed_is_edit || confirmed_is_named_search)
+            && is_wechat_search_control(&confirmed_summary)
         {
             return Ok(confirmed_summary);
         }
@@ -255,12 +289,11 @@ fn set_focused_edit_text_value_on_com_thread(
     let element = automation.get_focused_element()
         .map_err(|_| "无法读取微信当前键盘焦点；没有写入搜索词。".to_string())?;
     let summary = summarize_element(&element);
-    let kind = summary.control_type.to_ascii_lowercase();
     if summary.process_id != expected_process_id
         || !summary.is_enabled
         || !summary.has_keyboard_focus
         || summary.is_password
-        || !(kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框"))
+        || !is_wechat_search_control(&summary)
         || !crate::window_inspection::foreground_process_name().as_deref().is_some_and(|name| {
             matches!(name.to_ascii_lowercase().as_str(),
                 "wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe")
