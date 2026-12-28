@@ -19,12 +19,10 @@ pub struct ControlSummary {
 /// identity explicitly says "search"/"搜索"; a generic custom control is not
 /// sufficient evidence that typing is safe.
 pub fn is_wechat_search_control_summary(summary: &ControlSummary) -> bool {
-    let kind = summary.control_type.to_ascii_lowercase();
     let identity = format!(
         "{} {} {}",
         summary.name, summary.automation_id, summary.class_name
     ).to_ascii_lowercase();
-    let _is_edit = kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框");
     // A generic Edit control may be the chat composer. Require an accessible
     // search identity so a failed Ctrl+F can never redirect the query into chat.
     identity.contains("search") || identity.contains("搜索")
