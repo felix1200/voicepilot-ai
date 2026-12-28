@@ -920,11 +920,13 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                         focus_process
                     ));
                 }
-                let focus = ui_automation::focus_unique_edit_control(initial_focus.process_id)?;
+                // The first focused-control read already identifies the active keyboard target.
+                // Reuse it instead of making a second COM/UIA focus query that can stall.
+                let focus = initial_focus;
                 let confirmed_process = window_inspection::process_name_for_id(focus.process_id);
                 if !is_wechat_process_name(&confirmed_process) || !focus.is_enabled
                     || !focus.has_keyboard_focus || focus.is_password
-                    || !is_supported_edit_control_type(&focus.control_type)
+                    || !ui_automation::is_wechat_search_control_summary(&focus)
                     || window_inspection::foreground_process_id() != Some(process_id)
                     || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
                 {
