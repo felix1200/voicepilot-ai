@@ -231,8 +231,15 @@ export default function App() {
   }
 
   function enqueueVoiceCommand(transcript: string, sessionId = voiceSessionIdRef.current) {
-    if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) return;
-    voiceCommandQueueRef.current.push({ transcript, sessionId });
+    const command = transcript.trim();
+    if (!command || !voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) return;
+    // Bound pending work so a slow desktop app cannot accumulate stale commands.
+    // The currently executing command is separate; at most four more wait in line.
+    if (voiceCommandQueueRef.current.length >= 4) {
+      setNotice("待执行指令较多，已暂停接收新指令。请等当前操作完成后继续说话。");
+      return;
+    }
+    voiceCommandQueueRef.current.push({ transcript: command, sessionId });
     if (voiceQueueRunningRef.current) return;
     voiceQueueRunningRef.current = true;
     void (async () => {
