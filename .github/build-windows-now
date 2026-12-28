@@ -1,2 +1,4 @@
 Request one Windows installer build for the verified WeChat custom-search-control compatibility fix.
 Build request: run Rust tests for explicit WeChat custom search identity acceptance and package Windows installer. 2026-12-27.
+
+Build request: verify UIA ValuePattern with keyboard fallback for WeChat custom search controls; run full Rust tests and package installer. 2026-12-27.
