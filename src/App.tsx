@@ -292,7 +292,10 @@ export default function App() {
               setNotice("已采集到语音，正在通过腾讯云识别…");
               const transcript = await desktopInvoke<string>("recognize_speech_wav", { audioBase64: clip.audioBase64 });
               if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) break;
-              await runVoiceCommand(transcript, sessionId);
+              // Keep speech capture responsive while desktop actions run. Commands are
+              // still executed serially by enqueueVoiceCommand, so keyboard/mouse
+              // actions cannot overlap or race each other.
+              enqueueVoiceCommand(transcript, sessionId);
             } catch (error) {
               if (!voiceSessionRef.current || sessionId !== voiceSessionIdRef.current || controller.signal.aborted) break;
               const message = String(error);
