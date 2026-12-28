@@ -259,7 +259,6 @@ fn verify_focused_edit_value_on_com_thread(expected_process_id: u32, expected_va
     let element = automation.get_focused_element()
         .map_err(|_| "输入搜索词后无法重新读取微信焦点。".to_string())?;
     let summary = summarize_element(&element);
-    let kind = summary.control_type.to_ascii_lowercase();
     if summary.process_id != expected_process_id || !summary.is_enabled
         || !summary.has_keyboard_focus || summary.is_password
         || !is_wechat_search_control_summary(&summary) {
