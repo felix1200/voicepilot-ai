@@ -319,7 +319,7 @@ fn set_focused_edit_text_value_on_com_thread(
         return Err("微信搜索框被报告为只读；本次没有输入搜索词。".into());
     }
     pattern.set_value(&text)
-        .map_err(|_| "Windows 未能将搜索词写入微信搜索框。".to_string())?;
+        .map_err(|_| "WECHAT_SEARCH_KEYBOARD_FALLBACK:微信控件拒绝 UI Automation 直接写入。".to_string())?;
     let actual = match pattern.get_value() {
         Ok(value) => value,
         // Some WeChat custom search controls accept ValuePattern writes but do not
