@@ -264,12 +264,21 @@ fn verify_focused_edit_value_on_com_thread(expected_process_id: u32, expected_va
         || !is_wechat_search_control_summary(&summary) {
         return Err("输入搜索词后，微信搜索框不再持有键盘焦点。".into());
     }
+    if !crate::window_inspection::foreground_process_name().as_deref().is_some_and(|name| {
+        matches!(name.to_ascii_lowercase().as_str(),
+            "wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe")
+    }) {
+        return Err("输入后微信已不在前台；请检查搜索框。".into());
+    }
     let value = element.get_pattern::<UIValuePattern>()
         .ok()
         .and_then(|pattern| pattern.get_value().ok());
     if value.as_deref().is_some_and(|actual| actual != expected_value) {
         return Err("微信搜索框读回的内容与语音搜索词不一致；请检查搜索框。".into());
     }
+    // None means this WeChat build keeps keyboard focus on the verified search
+    // control but does not publish its text through UI Automation. The caller
+    // must report that the input was sent but could not be read back.
     Ok(value)
 }
 
@@ -311,8 +320,12 @@ fn set_focused_edit_text_value_on_com_thread(
     }
     pattern.set_value(&text)
         .map_err(|_| "Windows 未能将搜索词写入微信搜索框。".to_string())?;
-    let actual = pattern.get_value()
-        .map_err(|_| "搜索词已提交，但无法从微信搜索框读回核验。".to_string())?;
+    let actual = match pattern.get_value() {
+        Ok(value) => value,
+        // Some WeChat custom search controls accept ValuePattern writes but do not
+        // expose a readable value. Retry through verified keyboard focus instead.
+        Err(_) => return Err("WECHAT_SEARCH_KEYBOARD_FALLBACK:微信搜索控件无法读回直接写入的内容。".into()),
+    };
     if actual != text {
         return Err(format!(
             "微信搜索框读回内容与语音搜索词不一致（读回 {} 个字符，预期 {} 个字符）；后续操作已停止。",
