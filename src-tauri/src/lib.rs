@@ -974,10 +974,14 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                         shortcut(&mut enigo, Key::A)?;
                         enigo.text(query).map_err(|e| format!("微信搜索框键盘输入失败：{e}"))?;
                         let verified = ui_automation::verify_focused_edit_value(focus.process_id, query.to_string())?;
-                        if verified.as_deref() != Some(query) {
-                            return Err("已尝试向微信搜索框键盘输入，但系统无法精确读回搜索词；请检查搜索框，未继续执行。".into());
+                        match verified.as_deref() {
+                            Some(actual) if actual == query =>
+                                "已通过键盘备用方式输入微信搜索词，并精确读回核验。".to_string(),
+                            Some(_) =>
+                                return Err("已尝试向微信搜索框输入，但读回内容与搜索词不一致；请检查搜索框，未继续执行。".into()),
+                            None =>
+                                "已向已确认的微信搜索框发送搜索词，且输入后焦点仍在该搜索框；当前微信版本不提供文字读回接口，请直接查看屏幕确认搜索词。".to_string(),
                         }
-                        "已通过键盘备用方式输入微信搜索词，并精确读回核验。".to_string()
                     }
                     Err(error) => return Err(error),
                 };
