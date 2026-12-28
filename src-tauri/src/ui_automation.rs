@@ -18,7 +18,7 @@ pub struct ControlSummary {
 /// than the standard Edit control. Accept that only when its accessible
 /// identity explicitly says "search"/"搜索"; a generic custom control is not
 /// sufficient evidence that typing is safe.
-fn is_wechat_search_control(summary: &ControlSummary) -> bool {
+pub fn is_wechat_search_control_summary(summary: &ControlSummary) -> bool {
     let kind = summary.control_type.to_ascii_lowercase();
     let identity = format!(
         "{} {} {}",
@@ -49,14 +49,14 @@ mod wechat_search_control_tests {
 
     #[test]
     fn accepts_standard_edit_search_fields() {
-        assert!(is_wechat_search_control(&control("搜索", "Edit", "")));
+        assert!(is_wechat_search_control_summary(&control("搜索", "Edit", "")));
     }
 
     #[test]
     fn accepts_custom_controls_only_with_explicit_search_identity() {
-        assert!(is_wechat_search_control(&control("Search", "Custom", "")));
-        assert!(is_wechat_search_control(&control("", "Custom", "搜索输入框")));
-        assert!(!is_wechat_search_control(&control("工具栏", "Custom", "")));
+        assert!(is_wechat_search_control_summary(&control("Search", "Custom", "")));
+        assert!(is_wechat_search_control_summary(&control("", "Custom", "搜索输入框")));
+        assert!(!is_wechat_search_control_summary(&control("工具栏", "Custom", "")));
     }
 }
 
@@ -198,7 +198,7 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
             && summary.is_enabled
             && summary.has_keyboard_focus
             && !summary.is_password
-            && is_wechat_search_control(&summary);
+            && is_wechat_search_control_summary(&summary);
         last_summary = Some(summary.clone());
 
         if !valid {
@@ -215,7 +215,7 @@ fn focus_unique_edit_control_on_com_thread(expected_process_id: u32) -> Result<C
             && confirmed_summary.is_enabled
             && confirmed_summary.has_keyboard_focus
             && !confirmed_summary.is_password
-            && is_wechat_search_control(&confirmed_summary)
+            && is_wechat_search_control_summary(&confirmed_summary)
         {
             return Ok(confirmed_summary);
         }
@@ -293,7 +293,7 @@ fn set_focused_edit_text_value_on_com_thread(
         || !summary.is_enabled
         || !summary.has_keyboard_focus
         || summary.is_password
-        || !is_wechat_search_control(&summary)
+        || !is_wechat_search_control_summary(&summary)
         || !crate::window_inspection::foreground_process_name().as_deref().is_some_and(|name| {
             matches!(name.to_ascii_lowercase().as_str(),
                 "wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe")
