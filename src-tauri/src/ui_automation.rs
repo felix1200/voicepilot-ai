@@ -24,9 +24,10 @@ pub fn is_wechat_search_control_summary(summary: &ControlSummary) -> bool {
         "{} {} {}",
         summary.name, summary.automation_id, summary.class_name
     ).to_ascii_lowercase();
-    let is_edit = kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框");
-    let is_named_search = identity.contains("search") || identity.contains("搜索");
-    is_edit || is_named_search
+    let _is_edit = kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框");
+    // A generic Edit control may be the chat composer. Require an accessible
+    // search identity so a failed Ctrl+F can never redirect the query into chat.
+    identity.contains("search") || identity.contains("搜索")
 }
 
 /// A missing UIA value is not proof of a successful write, but it is not a
@@ -58,6 +59,8 @@ mod wechat_search_control_tests {
     #[test]
     fn accepts_standard_edit_search_fields() {
         assert!(is_wechat_search_control_summary(&control("搜索", "Edit", "")));
+        assert!(!is_wechat_search_control_summary(&control("输入消息", "Edit", "")));
+        assert!(!is_wechat_search_control_summary(&control("", "Edit", "")));
     }
 
     #[test]
