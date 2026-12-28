@@ -304,9 +304,13 @@ pub fn verify_focused_excel_cell_value(
     expected_process_id: u32,
     expected_value: String,
 ) -> Result<String, String> {
-    std::thread::spawn(move || verify_focused_excel_cell_value_on_com_thread(expected_process_id, expected_value))
-        .join()
-        .map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
+    use std::{sync::mpsc, time::Duration};
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let _ = tx.send(verify_focused_excel_cell_value_on_com_thread(expected_process_id, expected_value));
+    });
+    rx.recv_timeout(Duration::from_secs(3))
+        .map_err(|_| "核对 Excel 单元格内容超时（3 秒）；已停止后续录入，请检查当前单元格。".to_string())?
 }
 
 #[cfg(not(target_os = "windows"))]
