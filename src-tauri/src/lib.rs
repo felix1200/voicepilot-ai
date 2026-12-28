@@ -1124,8 +1124,9 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 {
                     return Err(format!("填写第 {} 个单元格前，Excel 活动窗口已变化；后续输入已停止。", index + 1));
                 }
-                let focus = ui_automation::inspect_focused_control()?;
-                let cell = focus.focused;
+                // Excel needs only the current keyboard-focus summary here.
+                // Avoid enumerating the full visible control tree for every cell.
+                let cell = ui_automation::focused_control_summary()?;
                 if cell.process_id != excel_process_id || !cell.is_enabled
                     || !cell.has_keyboard_focus || cell.is_offscreen
                     || !is_supported_excel_cell_focus(&cell.control_type, &cell.name)
