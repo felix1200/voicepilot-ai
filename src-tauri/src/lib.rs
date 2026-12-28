@@ -940,7 +940,31 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 {
                     return Err("写入搜索词前微信活动窗口发生变化；本次没有输入内容。".into());
                 }
-                let write_result = ui_automation::set_focused_edit_text_value(focus.process_id, query.to_string())?;
+                let write_result = match ui_automation::set_focused_edit_text_value(focus.process_id, query.to_string()) {
+                    Ok(message) => message,
+                    Err(error) if error.starts_with("WECHAT_SEARCH_KEYBOARD_FALLBACK:") => {
+                        // Some WeChat builds expose a focused Custom search control without
+                        // UIA ValuePattern. Fall back to keyboard text only after re-checking
+                        // the exact focused control and foreground process.
+                        let current = ui_automation::focused_control_summary()?;
+                        if current.process_id != focus.process_id
+                            || !current.is_enabled || !current.has_keyboard_focus || current.is_password
+                            || !ui_automation::is_wechat_search_control_summary(&current)
+                            || window_inspection::foreground_process_id() != Some(process_id)
+                            || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
+                        {
+                            return Err("微信搜索框不支持直接写值，且键盘输入前焦点复核未通过；没有输入搜索词。".into());
+                        }
+                        shortcut(&mut enigo, Key::A)?;
+                        enigo.text(query).map_err(|e| format!("微信搜索框键盘输入失败：{e}"))?;
+                        let verified = ui_automation::verify_focused_edit_value(focus.process_id, query.to_string())?;
+                        if verified.as_deref() != Some(query) {
+                            return Err("已尝试向微信搜索框键盘输入，但系统无法精确读回搜索词；请检查搜索框，未继续执行。".into());
+                        }
+                        "已通过键盘备用方式输入微信搜索词，并精确读回核验。".to_string()
+                    }
+                    Err(error) => return Err(error),
+                };
                 if window_inspection::foreground_process_id() != Some(process_id)
                     || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
                 {
