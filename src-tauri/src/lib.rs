@@ -288,6 +288,23 @@ fn pointer_move_delta(spoken: &str) -> Option<(i32, i32)> {
     }
 }
 
+fn scroll_direction(spoken: &str) -> Option<i32> {
+    let text = spoken.to_lowercase();
+    if text.contains("向上滚动") || text.contains("往上滚动")
+        || text.contains("向上翻页") || text.contains("鼠标滚轮向上")
+        || text.contains("滚动鼠标向上")
+    {
+        Some(-3)
+    } else if text.contains("向下滚动") || text.contains("往下滚动")
+        || text.contains("向下翻页") || text.contains("鼠标滚轮向下")
+        || text.contains("滚动鼠标向下") || text == "滚动鼠标" || text == "鼠标滚轮"
+    {
+        Some(3)
+    } else {
+        None
+    }
+}
+
 fn pointer_click_action(spoken: &str) -> Option<(&'static str, u8)> {
     let text = spoken.to_lowercase();
     if text.contains("双击") && (text.contains("鼠标") || text.contains("左键") || text.contains("屏幕")) {
@@ -671,8 +688,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 .map_err(|e| format!("鼠标移动失败：{e}"))?;
             return Ok("已按你的语音指令移动鼠标指针。".into());
         }
-        if lower.contains("鼠标滚轮") || lower.contains("滚动鼠标") {
-            let amount = if lower.contains("向上") || lower.contains("往上") { -3 } else { 3 };
+        if let Some(amount) = scroll_direction(&lower) {
             enigo.scroll(amount, Axis::Vertical)
                 .map_err(|e| format!("鼠标滚动失败：{e}"))?;
             return Ok(if amount < 0 { "已向上滚动。" } else { "已向下滚动。" }.into());
@@ -1775,6 +1791,16 @@ mod tests {
         assert_eq!(pointer_move_delta("鼠标向上移动"), Some((0, -100)));
         assert_eq!(pointer_move_delta("鼠标向下移动"), Some((0, 100)));
         assert_eq!(pointer_move_delta("打开浏览器"), None);
+    }
+
+    #[test]
+    fn generic_scroll_phrases_are_directional_and_bounded() {
+        assert_eq!(scroll_direction("向上滚动"), Some(-3));
+        assert_eq!(scroll_direction("页面往下滚动"), Some(3));
+        assert_eq!(scroll_direction("向上翻页"), Some(-3));
+        assert_eq!(scroll_direction("鼠标滚轮"), Some(3));
+        assert_eq!(scroll_direction("打开浏览器"), None);
+        assert_eq!(scroll_direction("滚动到顶部"), None);
     }
 
     #[test]
