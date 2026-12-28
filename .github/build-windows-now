@@ -4,3 +4,5 @@ Build request: run Rust tests for explicit WeChat custom search identity accepta
 Build request: verify UIA ValuePattern with keyboard fallback for WeChat custom search controls; run full Rust tests and package installer. 2026-12-27.
 
 Build request: rerun full Rust tests and Windows installer after fixing classifier test import. 2026-12-27.
+
+Build request: verify keyboard-first WeChat search input, reject non-search Edit controls, and enforce a bounded Excel UIA verification timeout. Run Rust tests and package installer. 2026-12-27.
