@@ -389,6 +389,26 @@ fn excel_sheet_navigation_direction(spoken: &str) -> Option<bool> {
     }
 }
 
+fn parse_excel_row_values(data: &str) -> Result<Vec<String>, String> {
+    let values: Vec<String> = data
+        .split(|c| matches!(c, '，' | ',' | '、' | ';' | '；'))
+        .map(|value| value.trim().to_string())
+        .collect();
+    if values.is_empty() || values.iter().all(String::is_empty) {
+        return Err("没有识别到要写入 Excel 的数据。".into());
+    }
+    if values.len() > 50 {
+        return Err("一次最多录入 50 列，请拆分后再说。".into());
+    }
+    if values.iter().any(|value| value.chars().count() > 1998) {
+        return Err("单个 Excel 字段不能超过 1998 个字符。".into());
+    }
+    if values.iter().any(|value| value.chars().any(|c| c == '\\n' || c == '\\r')) {
+        return Err("Excel 单元格内容不能包含换行符；请分行录入。".into());
+    }
+    Ok(values)
+}
+
 fn parse_wechat_contact_search(spoken: &str) -> Option<&str> {
     const PREFIXES: [&str; 8] = [
         "搜索微信联系人", "在微信里搜索", "在微信中搜索",
@@ -1107,11 +1127,9 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             if data.is_empty() {
                 return Ok("已启动 Excel。请说“Excel记录 日期，项目，数量，备注”，我会从当前选中单元格开始填写。".into());
             }
-            let values: Vec<&str> = data.split(|c| c == '，' || c == ',' || c == '、' || c == ';' || c == '；')
-                .map(str::trim).filter(|v| !v.is_empty()).collect();
-            if values.is_empty() {
-                return Err("没有识别到要写入 Excel 的数据。".into());
-            }
+            // Keep empty fields so later values never shift into the wrong columns.
+            // An empty field advances with Tab but is never typed into the existing cell.
+            let values = parse_excel_row_values(data)?;
             if !is_excel_process_name(&window_inspection::foreground_process_name().unwrap_or_default()) {
                 return Err("Excel 没有处于前台，数据录入已取消。".into());
             }
@@ -1137,14 +1155,16 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                         if cell.control_type.is_empty() { "未知类型" } else { &cell.control_type }
                     ));
                 }
-                enigo.text(value).map_err(|e| format!("Excel 单元格输入失败：{e}"))?;
-                if window_inspection::foreground_process_id() != Some(excel_process_id)
-                    || !window_inspection::foreground_process_name().as_deref().is_some_and(is_excel_process_name)
-                {
-                    return Err(format!("第 {} 个单元格输入过程中活动窗口发生变化；后续输入已停止。", index + 1));
+                if !value.is_empty() {
+                    enigo.text(value).map_err(|e| format!("Excel 单元格输入失败：{e}"))?;
+                    if window_inspection::foreground_process_id() != Some(excel_process_id)
+                        || !window_inspection::foreground_process_name().as_deref().is_some_and(is_excel_process_name)
+                    {
+                        return Err(format!("第 {} 个单元格输入过程中活动窗口发生变化；后续输入已停止。", index + 1));
+                    }
+                    ui_automation::verify_focused_excel_cell_value(excel_process_id, value.clone())
+                        .map_err(|error| format!("第 {} 个单元格的文字已发送，但未能完成准确读回核验：{} 后续输入已停止。", index + 1, error))?;
                 }
-                ui_automation::verify_focused_excel_cell_value(excel_process_id, (*value).to_string())
-                    .map_err(|error| format!("第 {} 个单元格的文字已发送，但未能完成准确读回核验：{} 后续输入已停止。", index + 1, error))?;
                 if index + 1 < values.len() {
                     enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string())?;
                     if window_inspection::foreground_process_id() != Some(excel_process_id)
@@ -1154,7 +1174,8 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     }
                 }
             }
-            return Ok(format!("已向 Excel 当前行写入并逐格读回核验 {} 个单元格。请检查结果后保存；VoicePilot 不会覆盖或删除工作簿。", values.len()));
+            let blank_count = values.iter().filter(|value| value.is_empty()).count();
+            return Ok(format!("已处理 Excel 当前行 {} 个字段，其中 {} 个非空单元格已逐格读回核验，{} 个空字段已跳过并保留列位置。请检查结果后保存；VoicePilot 不会覆盖或删除工作簿。", values.len(), values.len() - blank_count, blank_count));
         }
 
         // Generic text entry is allowed only into a verified, focused, non-password text control.
@@ -1707,6 +1728,26 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn excel_row_parser_preserves_empty_columns_without_shifting_values() {
+        assert_eq!(
+            parse_excel_row_values("日期，项目，，备注").unwrap(),
+            vec!["日期", "项目", "", "备注"]
+        );
+        assert_eq!(
+            parse_excel_row_values("A,,C").unwrap(),
+            vec!["A", "", "C"]
+        );
+    }
+
+    #[test]
+    fn excel_row_parser_rejects_empty_or_oversized_rows() {
+        assert!(parse_excel_row_values("，，").is_err());
+        assert!(parse_excel_row_values(&vec!["x"; 51].join(",")).is_err());
+        assert!(parse_excel_row_values(&"x".repeat(1999)).is_err());
+        assert!(parse_excel_row_values("A,\nB").is_err());
+    }
 
     #[test]
     fn excel_sheet_navigation_requires_an_explicit_direction_and_target() {
