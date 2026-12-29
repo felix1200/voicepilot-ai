@@ -403,7 +403,7 @@ fn parse_excel_row_values(data: &str) -> Result<Vec<String>, String> {
     if values.iter().any(|value| value.chars().count() > 1998) {
         return Err("单个 Excel 字段不能超过 1998 个字符。".into());
     }
-    if values.iter().any(|value| value.chars().any(|c| c == '\\n' || c == '\\r')) {
+    if values.iter().any(|value| value.chars().any(|c| c == '\n' || c == '\r')) {
         return Err("Excel 单元格内容不能包含换行符；请分行录入。".into());
     }
     Ok(values)
