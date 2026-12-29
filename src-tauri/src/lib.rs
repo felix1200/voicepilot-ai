@@ -390,6 +390,10 @@ fn excel_sheet_navigation_direction(spoken: &str) -> Option<bool> {
 }
 
 fn parse_excel_row_values(data: &str) -> Result<Vec<String>, String> {
+    // Ignore punctuation used to separate the command prefix from its first value.
+    let data = data.trim_start_matches(|c: char| {
+        matches!(c, '，' | ',' | '、' | ';' | '；' | ':' | '：' | ' ')
+    });
     let values: Vec<String> = data
         .split(|c| matches!(c, '，' | ',' | '、' | ';' | '；'))
         .map(|value| value.trim().to_string())
@@ -1738,6 +1742,14 @@ mod tests {
         assert_eq!(
             parse_excel_row_values("A,,C").unwrap(),
             vec!["A", "", "C"]
+        );
+        assert_eq!(
+            parse_excel_row_values("，日期，项目").unwrap(),
+            vec!["日期", "项目"]
+        );
+        assert_eq!(
+            parse_excel_row_values("：日期，项目").unwrap(),
+            vec!["日期", "项目"]
         );
     }
 
