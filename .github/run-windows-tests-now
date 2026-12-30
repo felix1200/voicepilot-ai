@@ -1,1 +1,1 @@
-Run Windows tests after correcting the Win32 focus diagnostic format string
+Run Windows tests for Qt-only WeChat search focus and guarded clipboard paste fallback
