@@ -518,27 +518,41 @@ fn is_supported_edit_control_type(control_type: &str) -> bool {
 fn wait_for_wechat_search_focus(expected_process_id: u32) -> Result<ui_automation::ControlSummary, String> {
     use std::{thread, time::Duration};
 
-    // WeChat creates/focuses its floating search field asynchronously after Ctrl+F.
-    // Poll briefly for that transition instead of treating the first stale UIA snapshot
-    // as a permanent failure. A UIA timeout still fails immediately and safely.
-    let mut latest = None;
+    let mut last_window_focus = None;
+    let mut last_search_error = None;
     for attempt in 0..4 {
         let focus = ui_automation::focused_control_summary()?;
         let process_name = window_inspection::process_name_for_id(focus.process_id);
-        let ready = focus.process_id == expected_process_id
+        if focus.process_id == expected_process_id
             && is_wechat_process_name(&process_name)
             && focus.is_enabled && !focus.is_offscreen
             && focus.has_keyboard_focus && !focus.is_password
-            && ui_automation::is_wechat_search_control_summary(&focus);
-        if ready {
+            && ui_automation::is_wechat_search_control_summary(&focus) {
             return Ok(focus);
         }
-        latest = Some(focus);
+
+        // Some Qt-based WeChat releases expose the top-level window as the
+        // focused UIA element even while the actual search widget is a child.
+        // Enumerate the descendants and explicitly focus the unique search edit
+        // instead of treating the root window as a valid typing target.
+        last_window_focus = Some(focus);
+        match ui_automation::focus_wechat_search_control(expected_process_id) {
+            Ok(search_control) => return Ok(search_control),
+            Err(error) => last_search_error = Some(error),
+        }
         if attempt < 3 {
-            thread::sleep(Duration::from_millis(120));
+            thread::sleep(Duration::from_millis(150));
         }
     }
-    latest.ok_or_else(|| "无法读取微信搜索框焦点。".to_string())
+
+    let focus = last_window_focus.ok_or_else(|| "无法读取微信搜索框焦点。".to_string())?;
+    let process_name = window_inspection::process_name_for_id(focus.process_id);
+    Err(format!(
+        "未能定位并聚焦微信搜索输入框。当前 UIA 焦点仍是名称“{}”、类型“{}”、Class“{}”（进程“{}”，键盘焦点={}）；搜索控件枚举结果：{}",
+        focus.name, focus.control_type, focus.class_name, process_name,
+        focus.has_keyboard_focus,
+        last_search_error.unwrap_or_else(|| "没有发现可唯一确认的搜索输入控件。".to_string())
+    ))
 }
 
 fn is_supported_text_control_type(control_type: &str) -> bool {
@@ -1079,7 +1093,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 // custom controls report a successful UIA value update without
                 // dispatching the input events that actually update the search UI.
                 // Re-confirm the focused search control immediately before typing.
-                let current = ui_automation::focused_control_summary()?;
+                let current = ui_automation::verify_wechat_search_control_focus(focus.clone())?;
                 if current.process_id != focus.process_id
                     || !current.is_enabled || current.is_offscreen || !current.has_keyboard_focus || current.is_password
                     || !ui_automation::is_wechat_search_control_summary(&current)
@@ -1103,12 +1117,12 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 // before asking UI Automation to read the value back.
                 thread::sleep(Duration::from_millis(150));
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
-                let mut verified = ui_automation::verify_focused_edit_value(focus.process_id)?;
+                let mut verified = ui_automation::verify_focused_edit_value(focus.clone())?;
                 // Retry once for either a readable mismatch or an unavailable readback.
                 // Some WeChat builds keep the search edit focused but expose no ValuePattern;
                 // Ctrl+A + retype is safe and idempotent when the same field is re-confirmed.
                 if verified.as_deref() != Some(query) {
-                    let retry_focus = ui_automation::focused_control_summary()?;
+                    let retry_focus = ui_automation::verify_wechat_search_control_focus(focus.clone())?;
                     if !ui_automation::is_same_control_identity(&retry_focus, &focus)
                         || !retry_focus.is_enabled || retry_focus.is_offscreen
                         || !retry_focus.has_keyboard_focus || retry_focus.is_password
