@@ -1037,8 +1037,10 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
                 {
                     return Err(format!(
-                        "重新聚焦后仍无法确认微信搜索输入框（控件类型：{}，所属进程：{}）。本次没有输入搜索内容。",
-                        focus.control_type, confirmed_process
+                        "微信搜索框焦点核验未通过，本次没有输入搜索词。检测结果：控件名称“{}”，类型“{}”，AutomationId“{}”，Class“{}”，进程“{}”，可用={}，屏幕内={}，键盘焦点={}，密码框={}。请检查微信搜索框是否真正获得焦点。",
+                        focus.name, focus.control_type, focus.automation_id, focus.class_name,
+                        confirmed_process, focus.is_enabled, !focus.is_offscreen,
+                        focus.has_keyboard_focus, focus.is_password
                     ));
                 }
                 if window_inspection::foreground_process_id() != Some(process_id)
@@ -1057,7 +1059,12 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     || window_inspection::foreground_process_id() != Some(process_id)
                     || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
                 {
-                    return Err("微信搜索框在输入前失去焦点或无法再次确认；没有输入搜索词。".into());
+                    return Err(format!(
+                        "微信搜索框在输入前未通过二次焦点核验，没有输入搜索词。当前控件：名称“{}”，类型“{}”，AutomationId“{}”，Class“{}”，进程ID={}，可用={}，屏幕内={}，键盘焦点={}，密码框={}。",
+                        current.name, current.control_type, current.automation_id, current.class_name,
+                        current.process_id, current.is_enabled, !current.is_offscreen,
+                        current.has_keyboard_focus, current.is_password
+                    ));
                 }
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
                 shortcut(&mut enigo, Key::A)?;
