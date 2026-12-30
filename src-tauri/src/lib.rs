@@ -446,10 +446,12 @@ fn trim_voice_trailing_punctuation(value: &str) -> &str {
 }
 
 fn parse_wechat_contact_search(spoken: &str) -> Option<&str> {
-    const PREFIXES: [&str; 13] = [
-        "搜索微信联系人", "在微信里搜索", "在微信中搜索",
+    const PREFIXES: [&str; 19] = [
+        "搜索微信联系人", "搜索微信好友", "微信搜索联系人", "微信搜索好友",
+        "在微信里搜索", "在微信中搜索", "在微信搜索",
         "微信里搜索", "微信中搜索", "微信搜索", "搜索联系人", "搜索好友",
-        "在微信里查找", "在微信中查找", "微信里查找", "微信中查找", "微信查找",
+        "在微信里查找", "在微信中查找", "在微信找", "微信里查找",
+        "微信中查找", "微信查找", "微信找联系人",
     ];
     let trimmed = spoken.trim();
     let (index, prefix) = PREFIXES.iter()
@@ -1934,6 +1936,10 @@ mod tests {
     #[test]
     fn wechat_contact_search_extracts_only_explicit_search_phrases() {
         assert_eq!(parse_wechat_contact_search("微信搜索张三"), Some("张三"));
+        assert_eq!(parse_wechat_contact_search("在微信搜索张三"), Some("张三"));
+        assert_eq!(parse_wechat_contact_search("帮我在微信中搜索王五"), Some("王五"));
+        assert_eq!(parse_wechat_contact_search("微信搜索联系人赵六"), Some("赵六"));
+        assert_eq!(parse_wechat_contact_search("搜索微信好友周七"), Some("周七"));
         assert_eq!(parse_wechat_contact_search("在微信里搜索产品讨论群"), Some("产品讨论群"));
         assert_eq!(parse_wechat_contact_search("搜索微信联系人李四"), Some("李四"));
         assert_eq!(parse_wechat_contact_search("微信中搜索张三联系人"), Some("张三"));
