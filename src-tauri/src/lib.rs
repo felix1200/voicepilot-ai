@@ -1646,7 +1646,6 @@ async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_execut
 }
 
 #[tauri::command]
-#[tauri::command]
 fn cancel_voice_command() -> bool {
     VOICE_COMMAND_CANCEL_EPOCH.fetch_add(1, Ordering::SeqCst);
     true
