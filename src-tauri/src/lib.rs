@@ -846,11 +846,29 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
             expected_process_id: u32,
             cancel_epoch: u64,
         ) -> Result<String, String> {
-            let previous = clipboard_win::get_clipboard_string().map_err(|_| {
-                "微信没有接受键盘文字输入，且当前剪贴板没有可恢复的文本内容；为保护剪贴板，本次未执行粘贴备用输入。".to_string()
-            })?;
+            // Only borrow an actually empty clipboard. If any format exists (text,
+            // image, file list, HTML, etc.), leave it untouched rather than risk
+            // destroying formats that cannot be faithfully restored.
+            match clipboard_win::raw::count_formats() {
+                Some(0) => {}
+                Some(_) => return Err(
+                    "当前剪贴板包含已有内容；为避免覆盖文字、图片或文件，本次没有改动剪贴板。".into()
+                ),
+                None => return Err(
+                    "无法确认当前剪贴板状态；为保护剪贴板，本次没有执行粘贴备用输入。".into()
+                ),
+            }
+
+            ensure_voice_command_not_cancelled(cancel_epoch)?;
+            if window_inspection::foreground_process_id() != Some(expected_process_id)
+                || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
+                || !window_inspection::foreground_gui_focus_matches_process(expected_process_id) {
+                return Err("准备粘贴前微信输入焦点已变化；没有向其他窗口粘贴。".to_string());
+            }
+
             clipboard_win::set_clipboard_string(text)
-                .map_err(|e| format!("无法准备微信搜索文字的剪贴板内容：{e}"))?;
+                .map_err(|e| format!("无法准备微信搜索文字的临时剪贴板内容：{e}"))?;
+            let our_sequence = clipboard_win::raw::seq_num();
 
             let paste_result = (|| {
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
@@ -860,7 +878,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     return Err("粘贴前微信输入焦点已变化；没有向其他窗口粘贴。".to_string());
                 }
                 shortcut(enigo, Key::V)?;
-                thread::sleep(Duration::from_millis(180));
+                thread::sleep(Duration::from_millis(220));
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
                 if window_inspection::foreground_process_id() != Some(expected_process_id)
                     || !window_inspection::foreground_gui_focus_matches_process(expected_process_id) {
@@ -869,11 +887,26 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 Ok(())
             })();
 
-            let restore_result = clipboard_win::set_clipboard_string(&previous)
-                .map_err(|e| format!("搜索输入已尝试，但恢复原剪贴板文本失败：{e}"));
-            restore_result?;
+            // Restore the original empty state, but only if no other application
+            // changed the clipboard while the paste was in progress.
+            let cleanup_result = if clipboard_win::raw::seq_num() == our_sequence {
+                clipboard_win::raw::open()
+                    .map_err(|e| format!("临时搜索文字已写入剪贴板，但无法打开剪贴板进行清理：{e}"))
+                    .and_then(|_| {
+                        let clear_result = clipboard_win::raw::empty()
+                            .map_err(|e| format!("临时搜索文字已粘贴，但清理剪贴板失败：{e}"));
+                        let close_result = clipboard_win::raw::close()
+                            .map_err(|e| format!("剪贴板清理后关闭失败：{e}"));
+                        clear_result?;
+                        close_result
+                    })
+            } else {
+                Err("粘贴期间检测到其他程序修改了剪贴板；为保护新内容，VoicePilot 未清空剪贴板。".into())
+            };
+
+            cleanup_result?;
             paste_result?;
-            Ok("已尝试通过剪贴板粘贴到已确认的微信搜索输入框，并恢复原剪贴板文本。".into())
+            Ok("已通过临时剪贴板将搜索词粘贴到微信；原剪贴板为空，操作后已恢复为空。".into())
         }
 
         // Everyday editing shortcuts operate only on the current foreground app.
