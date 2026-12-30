@@ -19,7 +19,7 @@ VoicePilot AI is a Windows desktop voice assistant designed to help people opera
 - The planning workspace still creates a **textual review plan**. Separately, explicit multi-step voice requests route to an experimental typed-action executor. It can focus an exact text field, type into a verified empty focused field, invoke an exact named control, and send a small allowlist of navigation keys (Tab, Escape, arrows, Home/End and Page Up/Down) to the same foreground process. It cannot yet run cross-app phases or arbitrary keyboard shortcuts. This is not yet a general-purpose desktop agent and has not passed a Windows build/device test.
 - The deterministic voice-command handler supports only a limited set of known command patterns. It is not equivalent to full natural-language desktop control.
 - Some UI Automation actions can confirm focus or a control-state change; invoking a button does not prove that the associated business operation (send, save, submit, payment, etc.) succeeded.
-- A Windows command already in progress may not be interruptible immediately. Session cancellation currently prevents stale queued commands and follow-up capture, but does not guarantee cancellation inside every native action.
+- Stop cancels the active voice session, clears queued commands, and signals cooperative cancellation checks inside supported multi-step native actions. An individual Windows API call or an action already dispatched to another application may finish before the next cancellation check; inspect the target app after stopping.
 - Tencent Cloud free usage and account billing settings must be checked in the Tencent console. The app's local rolling limit cannot see usage made by other apps using the same Tencent account. Disable postpaid billing and avoid prepaid packages if you require a no-charge setup.
 - The bundled local model download is approximately 2.5 GB and currently uses CPU inference. Low-memory performance and first-run installation still need real-device validation.
 - Current source changes have not all been verified by a successful Windows build and clean-machine installation.
@@ -67,6 +67,7 @@ Use one short command at a time. Keep the target application in the foreground u
 | Goal | Example phrase |
 |---|---|
 | Show open windows | “看看当前窗口” |
+| Search a WeChat contact/group | “微信搜索张三” / “在微信搜索张三” / “帮我在微信中搜索王五” / “搜索微信好友周七” |
 | Switch to an already-open app | “切换到 Chrome” / “切换到微信” |
 | Window controls | “最大化当前窗口” / “最小化当前窗口” / “还原当前窗口” |
 | Find a visible control | “查找保存按钮” |
