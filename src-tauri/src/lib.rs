@@ -1103,7 +1103,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 // before asking UI Automation to read the value back.
                 thread::sleep(Duration::from_millis(150));
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
-                let mut verified = ui_automation::verify_focused_edit_value(focus.process_id, query.to_string())?;
+                let mut verified = ui_automation::verify_focused_edit_value(focus.process_id)?;
                 // Retry once for either a readable mismatch or an unavailable readback.
                 // Some WeChat builds keep the search edit focused but expose no ValuePattern;
                 // Ctrl+A + retype is safe and idempotent when the same field is re-confirmed.
@@ -1124,7 +1124,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     enigo.text(query).map_err(|e| format!("微信搜索框重试输入失败：{e}"))?;
                     thread::sleep(Duration::from_millis(180));
                     ensure_voice_command_not_cancelled(cancel_epoch)?;
-                    verified = ui_automation::verify_focused_edit_value(focus.process_id, query.to_string())?;
+                    verified = ui_automation::verify_focused_edit_value(focus.process_id)?;
                 }
                 let mut fallback_result = None;
                 let mut fallback_error = None;
