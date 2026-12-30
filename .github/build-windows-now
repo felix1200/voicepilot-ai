@@ -1,2 +1,2 @@
-Request one Windows installer build for the tested WeChat clipboard-paste input fallback.
-Build request: include clipboard-win fallback, Win32 GUI keyboard-focus process validation, and the latest passing Windows Rust/frontend test commit. 2026-12-30.
+Build the Windows installer for the latest tested Qt-only WeChat search focus and guarded clipboard paste fix.
+Build request: include commit c6d14d6371230370ee7a9cd4d7fa63ac48685be8. 2026-12-30.
