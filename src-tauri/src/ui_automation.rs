@@ -25,7 +25,10 @@ pub fn is_wechat_search_control_summary(summary: &ControlSummary) -> bool {
     ).to_ascii_lowercase();
     // A generic Edit control may be the chat composer. Require an accessible
     // search identity so a failed Ctrl+F can never redirect the query into chat.
-    identity.contains("search") || identity.contains("搜索")
+    let kind = summary.control_type.to_ascii_lowercase();
+    let editable = kind.contains("edit") || kind.contains("编辑")
+        || kind.contains("文本框") || kind.contains("custom");
+    editable && (identity.contains("search") || identity.contains("搜索"))
 }
 
 /// A missing UIA value is not proof of a successful write, but it is not a
@@ -66,6 +69,8 @@ mod wechat_search_control_tests {
         assert!(is_wechat_search_control_summary(&control("Search", "Custom", "")));
         assert!(is_wechat_search_control_summary(&control("", "Custom", "搜索输入框")));
         assert!(!is_wechat_search_control_summary(&control("工具栏", "Custom", "")));
+        assert!(!is_wechat_search_control_summary(&control("Search", "Button", "")));
+        assert!(!is_wechat_search_control_summary(&control("搜索", "Hyperlink", "")));
     }
 
     #[test]
@@ -187,7 +192,7 @@ fn verify_focused_edit_value_on_com_thread(expected_process_id: u32, expected_va
     let element = automation.get_focused_element()
         .map_err(|_| "输入搜索词后无法重新读取微信焦点。".to_string())?;
     let summary = summarize_element(&element);
-    if summary.process_id != expected_process_id || !summary.is_enabled
+    if summary.process_id != expected_process_id || !summary.is_enabled || summary.is_offscreen
         || !summary.has_keyboard_focus || summary.is_password
         || !is_wechat_search_control_summary(&summary) {
         return Err("输入搜索词后，微信搜索框不再持有键盘焦点。".into());
