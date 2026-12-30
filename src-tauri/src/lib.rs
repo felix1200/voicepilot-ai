@@ -433,9 +433,10 @@ fn parse_excel_row_values(data: &str) -> Result<Vec<String>, String> {
 }
 
 fn parse_wechat_contact_search(spoken: &str) -> Option<&str> {
-    const PREFIXES: [&str; 8] = [
+    const PREFIXES: [&str; 13] = [
         "搜索微信联系人", "在微信里搜索", "在微信中搜索",
         "微信里搜索", "微信中搜索", "微信搜索", "搜索联系人", "搜索好友",
+        "在微信里查找", "在微信中查找", "微信里查找", "微信中查找", "微信查找",
     ];
     let trimmed = spoken.trim();
     let (index, prefix) = PREFIXES.iter()
@@ -443,7 +444,11 @@ fn parse_wechat_contact_search(spoken: &str) -> Option<&str> {
     let query = trimmed[index + prefix.len()..]
         .trim()
         .trim_start_matches(|c: char| matches!(c, '：' | ':' | '，' | ',' | '、' | ' '))
-        .trim_end_matches(|c: char| matches!(c, '。' | '！' | '？' | '，' | ',' | '!' | '?' | '；' | ';'))
+        .trim_end_matches(|c: char| matches!(c, '。' | '！' | '？' | '，' | ',' | '!' | '?' | '；' | ';'));
+    let query = query.strip_prefix("联系人")
+        .or_else(|| query.strip_prefix("好友"))
+        .unwrap_or(query)
+        .trim_start_matches(|c: char| matches!(c, '：' | ':' | '，' | ',' | '、' | ' '))
         .trim_end_matches("联系人")
         .trim_end_matches("好友")
         .trim_end_matches(|c: char| matches!(c, '。' | '！' | '？' | '，' | ',' | '!' | '?' | '；' | ';'))
@@ -1862,6 +1867,8 @@ mod tests {
         assert_eq!(parse_wechat_contact_search("微信中搜索张三联系人"), Some("张三"));
         assert_eq!(parse_wechat_contact_search("微信搜索：张三。"), Some("张三"));
         assert_eq!(parse_wechat_contact_search("微信搜索张三联系人。"), Some("张三"));
+        assert_eq!(parse_wechat_contact_search("微信里搜索联系人：张三"), Some("张三"));
+        assert_eq!(parse_wechat_contact_search("在微信中查找好友李四"), Some("李四"));
         assert_eq!(parse_wechat_contact_search("在微信里搜索，产品讨论群！"), Some("产品讨论群"));
         assert_eq!(parse_wechat_contact_search("微信搜索"), None);
         assert_eq!(parse_wechat_contact_search("微信搜索不要删除文件"), None);
