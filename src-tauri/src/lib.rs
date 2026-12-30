@@ -500,10 +500,19 @@ fn is_supported_excel_cell_focus(control_type: &str, name: &str) -> bool {
     is_cell && !name.is_empty() && name.chars().count() <= 80
 }
 
-/// Voice-first actions for the three priority workflows. Never executes shell commands.
+/// Keep blocking Windows UI automation off Tauri's IPC thread so Stop remains responsive.
 #[tauri::command]
-fn execute_voice_command(transcript: String) -> Result<String, String> {
+async fn execute_voice_command(transcript: String) -> Result<String, String> {
     let cancel_epoch = VOICE_COMMAND_CANCEL_EPOCH.load(Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || {
+        execute_voice_command_blocking(transcript, cancel_epoch)
+    })
+    .await
+    .map_err(|error| format!("Desktop command worker failed: {error}"))?
+}
+
+/// Voice-first actions for the three priority workflows. Never executes shell commands.
+fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Result<String, String> {
     ensure_voice_command_not_cancelled(cancel_epoch)?;
     let spoken = transcript.trim();
     if contains_multiple_app_groups(spoken) {
