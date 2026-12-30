@@ -31,14 +31,6 @@ pub fn is_wechat_search_control_summary(summary: &ControlSummary) -> bool {
     editable && (identity.contains("search") || identity.contains("搜索"))
 }
 
-/// A missing UIA value is not proof of a successful write, but it is not a
-/// mismatch either: the caller must separately verify that focus stayed on
-/// the identified search control and tell the user that visual confirmation
-/// is still needed.
-fn wechat_search_readback_is_consistent(actual: Option<&str>, expected: &str) -> bool {
-    actual.map_or(true, |value| value == expected)
-}
-
 #[cfg(test)]
 mod wechat_search_control_tests {
     use super::{is_wechat_search_control_summary, ControlSummary};
@@ -71,13 +63,6 @@ mod wechat_search_control_tests {
         assert!(!is_wechat_search_control_summary(&control("工具栏", "Custom", "")));
         assert!(!is_wechat_search_control_summary(&control("Search", "Button", "")));
         assert!(!is_wechat_search_control_summary(&control("搜索", "Hyperlink", "")));
-    }
-
-    #[test]
-    fn missing_wechat_value_readback_is_not_mistaken_for_a_mismatch() {
-        assert!(super::wechat_search_readback_is_consistent(Some("张三"), "张三"));
-        assert!(super::wechat_search_readback_is_consistent(None, "张三"));
-        assert!(!super::wechat_search_readback_is_consistent(Some("李四"), "张三"));
     }
 }
 
@@ -185,7 +170,7 @@ pub fn focused_control_summary() -> Result<ControlSummary, String> {
 }
 
 #[cfg(target_os = "windows")]
-fn verify_focused_edit_value_on_com_thread(expected_process_id: u32, expected_value: String) -> Result<Option<String>, String> {
+fn verify_focused_edit_value_on_com_thread(expected_process_id: u32) -> Result<Option<String>, String> {
     use uiautomation::{patterns::UIValuePattern, UIAutomation};
     let automation = UIAutomation::new()
         .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
@@ -211,12 +196,10 @@ fn verify_focused_edit_value_on_com_thread(expected_process_id: u32, expected_va
     let value = element.get_pattern::<UIValuePattern>()
         .ok()
         .and_then(|pattern| pattern.get_value().ok());
-    if !wechat_search_readback_is_consistent(value.as_deref(), &expected_value) {
-        return Err("微信搜索框读回的内容与语音搜索词不一致；请检查搜索框。".into());
-    }
-    // None means this WeChat build keeps keyboard focus on the verified search
-    // control but does not publish its text through UI Automation. The caller
-    // must report that the input was sent but could not be read back.
+    // Return the observed value even when it differs from the requested text.
+    // The caller must be able to retry input and then use the guarded UIA fallback;
+    // treating a stale/empty readback as a fatal focus error prevented both.
+    // None means this WeChat build does not publish text through UI Automation.
     Ok(value)
 }
 
@@ -289,18 +272,18 @@ pub fn set_wechat_search_value(_expected_control: ControlSummary, _expected_valu
 }
 
 #[cfg(target_os = "windows")]
-pub fn verify_focused_edit_value(expected_process_id: u32, expected_value: String) -> Result<Option<String>, String> {
+pub fn verify_focused_edit_value(expected_process_id: u32) -> Result<Option<String>, String> {
     use std::{sync::mpsc, time::Duration};
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::spawn(move || {
-        let _ = tx.send(verify_focused_edit_value_on_com_thread(expected_process_id, expected_value));
+        let _ = tx.send(verify_focused_edit_value_on_com_thread(expected_process_id));
     });
     rx.recv_timeout(Duration::from_secs(2))
         .map_err(|_| "输入后核对微信搜索框超时（2 秒）。请检查搜索框是否已收到文字。".to_string())?
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn verify_focused_edit_value(_expected_process_id: u32, _expected_value: String) -> Result<Option<String>, String> {
+pub fn verify_focused_edit_value(_expected_process_id: u32) -> Result<Option<String>, String> {
     Err("输入框内容验证仅支持 Windows 桌面版。".into())
 }
 
