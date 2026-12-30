@@ -525,6 +525,14 @@ fn wait_for_wechat_search_focus(expected_process_id: u32) -> Result<ui_automatio
         let process_name = window_inspection::process_name_for_id(focus.process_id);
         if focus.process_id == expected_process_id
             && is_wechat_process_name(&process_name)
+            && ui_automation::is_wechat_qt_search_context(&focus) {
+            // Ctrl+F was sent immediately before this poll. On affected Qt
+            // builds UIA reports the root window even though Qt owns the
+            // keyboard focus internally; allow the guarded keyboard-only path.
+            return Ok(focus);
+        }
+        if focus.process_id == expected_process_id
+            && is_wechat_process_name(&process_name)
             && focus.is_enabled && !focus.is_offscreen
             && focus.has_keyboard_focus && !focus.is_password
             && ui_automation::is_wechat_search_control_summary(&focus) {
@@ -1057,6 +1065,39 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 thread::sleep(Duration::from_millis(300));
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
                 let initial_focus = wait_for_wechat_search_focus(process_id)?;
+                if ui_automation::is_wechat_qt_search_context(&initial_focus) {
+                    // The WeChat Qt accessibility bridge exposes only its root
+                    // window after Ctrl+F. Do not guess at child controls: use
+                    // the documented WeChat search shortcut as the target
+                    // contract, and type only while the same Qt window remains
+                    // foregrounded and owns keyboard focus.
+                    if initial_focus.process_id != process_id
+                        || window_inspection::foreground_process_id() != Some(process_id)
+                        || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name) {
+                        return Err("微信搜索界面焦点已变化；没有输入搜索词。".into());
+                    }
+                    let before_type = ui_automation::focused_control_summary()?;
+                    if !ui_automation::is_same_control_identity(&before_type, &initial_focus)
+                        || !ui_automation::is_wechat_qt_search_context(&before_type)
+                        || window_inspection::foreground_process_id() != Some(process_id) {
+                        return Err("微信 Qt 搜索界面在输入前失去焦点；没有输入搜索词。".into());
+                    }
+                    ensure_voice_command_not_cancelled(cancel_epoch)?;
+                    shortcut(&mut enigo, Key::A)?;
+                    thread::sleep(Duration::from_millis(80));
+                    ensure_voice_command_not_cancelled(cancel_epoch)?;
+                    enigo.text(query).map_err(|e| format!("微信搜索框键盘输入失败：{e}"))?;
+                    thread::sleep(Duration::from_millis(180));
+                    ensure_voice_command_not_cancelled(cancel_epoch)?;
+                    let after_type = ui_automation::focused_control_summary()?;
+                    if !ui_automation::is_same_control_identity(&after_type, &initial_focus)
+                        || !ui_automation::is_wechat_qt_search_context(&after_type)
+                        || window_inspection::foreground_process_id() != Some(process_id)
+                        || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name) {
+                        return Err("搜索词输入后微信窗口焦点发生变化；请检查屏幕，后续操作已停止。".into());
+                    }
+                    return Ok("已向微信 Ctrl+F 搜索界面发送搜索词；此微信版本的 UIA 只暴露 Qt 窗口，无法读回输入框文字，请确认屏幕上已出现联系人搜索内容。未自动打开联系人。".into());
+                }
                 let focus_process = window_inspection::process_name_for_id(initial_focus.process_id);
                 if !is_wechat_process_name(&focus_process)
                     || window_inspection::foreground_process_id() != Some(process_id)
