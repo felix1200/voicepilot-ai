@@ -186,17 +186,98 @@ pub fn focused_control_summary() -> Result<ControlSummary, String> {
     Err("输入框焦点检查仅支持 Windows 桌面版。".into())
 }
 
+
 #[cfg(target_os = "windows")]
-fn verify_focused_edit_value_on_com_thread(expected_process_id: u32) -> Result<Option<String>, String> {
+fn find_wechat_search_element_on_com_thread(
+    automation: &uiautomation::UIAutomation,
+    expected_process_id: u32,
+    expected_control: Option<&ControlSummary>,
+) -> Result<uiautomation::UIElement, String> {
+    let elements = automation.create_matcher()
+        .process_id(expected_process_id)
+        .depth(9)
+        .timeout(1200)
+        .find_all()
+        .map_err(|_| "无法枚举微信窗口中的可访问控件。".to_string())?;
+    let mut candidates = elements.into_iter().filter(|element| {
+        let summary = summarize_element(element);
+        summary.process_id == expected_process_id
+            && summary.is_enabled && !summary.is_offscreen && !summary.is_password
+            && is_wechat_search_control_summary(&summary)
+            && expected_control.map_or(true, |expected| is_same_control_identity(&summary, expected))
+    });
+    let target = candidates.next().ok_or_else(|| {
+        "微信窗口中没有找到可唯一确认的搜索输入控件（名称或 AutomationId 必须明确包含“搜索”或“search”）。".to_string()
+    })?;
+    if candidates.next().is_some() {
+        return Err("微信窗口中发现多个符合条件的搜索输入控件，无法安全决定输入目标。".into());
+    }
+    Ok(target)
+}
+
+#[cfg(target_os = "windows")]
+pub fn focus_wechat_search_control(expected_process_id: u32) -> Result<ControlSummary, String> {
+    use std::{thread, time::Duration};
+    use uiautomation::UIAutomation;
+    if crate::window_inspection::foreground_process_id() != Some(expected_process_id) {
+        return Err("微信已不在前台，未尝试聚焦搜索框。".into());
+    }
+    let automation = UIAutomation::new()
+        .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let target = find_wechat_search_element_on_com_thread(&automation, expected_process_id, None)?;
+    target.set_focus().map_err(|_| "已找到微信搜索控件，但 Windows 未能将键盘焦点转移到该控件。".to_string())?;
+    thread::sleep(Duration::from_millis(120));
+    let summary = summarize_element(&target);
+    if !target.has_keyboard_focus().unwrap_or(false)
+        || !summary.is_enabled || summary.is_offscreen || summary.is_password
+        || !is_wechat_search_control_summary(&summary)
+        || crate::window_inspection::foreground_process_id() != Some(expected_process_id) {
+        return Err(format!(
+            "已请求聚焦微信搜索控件，但焦点核验未通过：名称“{}”，类型“{}”，AutomationId“{}”，Class“{}”，键盘焦点={}。",
+            summary.name, summary.control_type, summary.automation_id, summary.class_name,
+            target.has_keyboard_focus().unwrap_or(false)
+        ));
+    }
+    Ok(summary)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn focus_wechat_search_control(_expected_process_id: u32) -> Result<ControlSummary, String> {
+    Err("微信搜索控件聚焦仅支持 Windows 桌面版。".into())
+}
+
+#[cfg(target_os = "windows")]
+pub fn verify_wechat_search_control_focus(expected_control: ControlSummary) -> Result<ControlSummary, String> {
+    use uiautomation::UIAutomation;
+    let automation = UIAutomation::new()
+        .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let element = find_wechat_search_element_on_com_thread(
+        &automation, expected_control.process_id, Some(&expected_control)
+    )?;
+    let summary = summarize_element(&element);
+    if !element.has_keyboard_focus().unwrap_or(false)
+        || !summary.is_enabled || summary.is_offscreen || summary.is_password
+        || crate::window_inspection::foreground_process_id() != Some(expected_control.process_id) {
+        return Err("微信搜索框已不再持有键盘焦点；未输入搜索词。".into());
+    }
+    Ok(summary)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn verify_wechat_search_control_focus(_expected_control: ControlSummary) -> Result<ControlSummary, String> {
+    Err("微信搜索框焦点核验仅支持 Windows 桌面版。".into())
+}
+#[cfg(target_os = "windows")]
+fn verify_focused_edit_value_on_com_thread(expected_control: ControlSummary) -> Result<Option<String>, String> {
     use uiautomation::{patterns::UIValuePattern, UIAutomation};
     let automation = UIAutomation::new()
         .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
-    let element = automation.get_focused_element()
-        .map_err(|_| "输入搜索词后无法重新读取微信焦点。".to_string())?;
+    let element = find_wechat_search_element_on_com_thread(
+        &automation, expected_control.process_id, Some(&expected_control)
+    )?;
     let summary = summarize_element(&element);
-    if summary.process_id != expected_process_id || !summary.is_enabled || summary.is_offscreen
-        || !summary.has_keyboard_focus || summary.is_password
-        || !is_wechat_search_control_summary(&summary) {
+    if !element.has_keyboard_focus().unwrap_or(false) || !summary.is_enabled
+        || summary.is_offscreen || summary.is_password {
         return Err(format!(
             "输入搜索词后焦点核验失败。当前控件：名称“{}”，类型“{}”，AutomationId“{}”，Class“{}”，进程ID={}，可用={}，屏幕内={}，键盘焦点={}，密码框={}。",
             summary.name, summary.control_type, summary.automation_id, summary.class_name,
@@ -250,15 +331,15 @@ fn set_wechat_search_value_on_com_thread(
 
     let automation = UIAutomation::new()
         .map_err(|_| "无法初始化 Windows UI Automation 备用输入。".to_string())?;
-    let element = automation.get_focused_element()
-        .map_err(|_| "备用输入前无法读取微信搜索框焦点。".to_string())?;
+    let element = find_wechat_search_element_on_com_thread(
+        &automation, expected_control.process_id, Some(&expected_control)
+    )?;
     let summary = summarize_element(&element);
-    // Require the exact same control snapshot, not merely another search-like
-    // field in the same WeChat process.
-    if !is_same_control_identity(&summary, &expected_control)
+    // Qt-based WeChat builds may report the top-level window as the focused UIA
+    // element. Verify keyboard focus on the exact search descendant instead.
+    if !element.has_keyboard_focus().unwrap_or(false)
         || !summary.is_enabled || summary.is_offscreen
-        || !summary.has_keyboard_focus || summary.is_password
-        || !is_wechat_search_control_summary(&summary) {
+        || summary.is_password || !is_wechat_search_control_summary(&summary) {
         return Err("备用输入已取消：当前焦点已不再是此前确认的同一个微信搜索框。".into());
     }
 
@@ -319,18 +400,18 @@ pub fn set_wechat_search_value(_expected_control: ControlSummary, _expected_valu
 }
 
 #[cfg(target_os = "windows")]
-pub fn verify_focused_edit_value(expected_process_id: u32) -> Result<Option<String>, String> {
+pub fn verify_focused_edit_value(expected_control: ControlSummary) -> Result<Option<String>, String> {
     use std::{sync::mpsc, time::Duration};
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::spawn(move || {
-        let _ = tx.send(verify_focused_edit_value_on_com_thread(expected_process_id));
+        let _ = tx.send(verify_focused_edit_value_on_com_thread(expected_control));
     });
     rx.recv_timeout(Duration::from_secs(2))
         .map_err(|_| "输入后核对微信搜索框超时（2 秒）。请检查搜索框是否已收到文字。".to_string())?
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn verify_focused_edit_value(_expected_process_id: u32) -> Result<Option<String>, String> {
+pub fn verify_focused_edit_value(_expected_control: ControlSummary) -> Result<Option<String>, String> {
     Err("输入框内容验证仅支持 Windows 桌面版。".into())
 }
 
