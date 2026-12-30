@@ -19,8 +19,12 @@ static AGENT_TASK_RUNNING: AtomicBool = AtomicBool::new(false);
 // Incremented when the user presses Stop; multi-step native commands check this between actions.
 static VOICE_COMMAND_CANCEL_EPOCH: AtomicU64 = AtomicU64::new(0);
 
+fn voice_command_epoch_matches(start_epoch: u64, current_epoch: u64) -> bool {
+    start_epoch == current_epoch
+}
+
 fn ensure_voice_command_not_cancelled(start_epoch: u64) -> Result<(), String> {
-    if VOICE_COMMAND_CANCEL_EPOCH.load(Ordering::SeqCst) != start_epoch {
+    if !voice_command_epoch_matches(start_epoch, VOICE_COMMAND_CANCEL_EPOCH.load(Ordering::SeqCst)) {
         Err("已收到停止指令，VoicePilot 已中止后续电脑操作。请检查当前软件中已完成的部分。".into())
     } else {
         Ok(())
@@ -705,6 +709,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
         if let Some((button, count)) = pointer_click_action(&lower) {
             let target = if button == "right" { Button::Right } else { Button::Left };
             for click_index in 0..count {
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
                 enigo.button(target, Direction::Click)
                     .map_err(|e| format!("鼠标点击失败：{e}"))?;
                 if click_index + 1 < count {
@@ -950,8 +955,10 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     "微信",
                 )?;
                 thread::sleep(Duration::from_millis(350));
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
             }
             if let Some(query) = parse_wechat_contact_search(spoken) {
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
                 wait_for_foreground_process(&["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"], "微信")?;
                 let process_id = window_inspection::foreground_process_id()
                     .ok_or_else(|| "无法确认微信活动窗口的进程 ID。".to_string())?;
@@ -959,8 +966,10 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 {
                     return Err("微信没有处于前台，联系人搜索已取消。".into());
                 }
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
                 shortcut(&mut enigo, Key::F)?;
                 thread::sleep(Duration::from_millis(300));
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
                 let initial_focus = ui_automation::focused_control_summary()?;
                 let focus_process = window_inspection::process_name_for_id(initial_focus.process_id);
                 if !is_wechat_process_name(&focus_process)
@@ -1005,7 +1014,9 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                 {
                     return Err("微信搜索框在输入前失去焦点或无法再次确认；没有输入搜索词。".into());
                 }
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
                 shortcut(&mut enigo, Key::A)?;
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
                 enigo.text(query).map_err(|e| format!("微信搜索框键盘输入失败：{e}"))?;
                 let verified = ui_automation::verify_focused_edit_value(focus.process_id, query.to_string())?;
                 let write_result = match verified.as_deref() {
@@ -1071,16 +1082,20 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     }
                     Ok(())
                 };
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
                 ensure_wechat_foreground()?;
                 shortcut(&mut enigo, Key::F)?;
                 ensure_wechat_foreground()?;
                 thread::sleep(Duration::from_millis(300));
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
                 ensure_wechat_text_focus()?;
                 enigo.text(recipient).map_err(|e| format!("无法输入微信联系人：{e}"))?;
                 ensure_wechat_text_focus()?;
                 enigo.key(Key::Return, Direction::Click).map_err(|e| e.to_string())?;
                 ensure_wechat_foreground()?;
                 thread::sleep(Duration::from_millis(900));
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
                 ensure_wechat_text_focus()?;
                 ensure_wechat_chat_title()?;
                 if send_requested {
@@ -1755,6 +1770,13 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_command_cancel_epoch_invalidates_in_flight_work_without_invalidating_new_work() {
+        assert!(voice_command_epoch_matches(7, 7));
+        assert!(!voice_command_epoch_matches(7, 8));
+        assert!(voice_command_epoch_matches(8, 8));
+    }
 
     #[test]
     fn excel_row_parser_preserves_empty_columns_without_shifting_values() {
