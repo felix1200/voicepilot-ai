@@ -406,7 +406,7 @@ fn excel_sheet_navigation_direction(spoken: &str) -> Option<bool> {
 fn parse_excel_row_values(data: &str) -> Result<Vec<String>, String> {
     // Reject multi-line input before trimming fields, which would otherwise hide
     // leading or trailing line breaks at a column boundary.
-    if data.chars().any(|c| c == '\\n' || c == '\\r') {
+    if data.chars().any(|c| c == '\n' || c == '\r') {
         return Err("Excel 单元格内容不能包含换行符；请分行录入。".into());
     }
     // Ignore punctuation used to separate the command prefix from its first value.
