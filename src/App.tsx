@@ -110,6 +110,7 @@ export default function App() {
   const voiceQueueRunningRef = useRef(false);
   const voiceSessionIdRef = useRef(0);
   const voiceCommandRunIdRef = useRef(0);
+  const cancelVoiceCommandPromiseRef = useRef<Promise<boolean> | null>(null);
 
   async function saveTencentAsrCredentials() {
     if (!tencentSecretId.trim() || !tencentSecretKey.trim() || savingTencentCredentials) return;
@@ -272,7 +273,7 @@ export default function App() {
     voiceSessionRef.current = false;
     if (getPlatformKind() === "desktop") {
       // Cancel any in-flight native multi-step action as well as agent tasks.
-      void desktopInvoke<boolean>("cancel_voice_command").catch(() => false);
+      cancelVoiceCommandPromiseRef.current = desktopInvoke<boolean>("cancel_voice_command").catch(() => false);
       if (voiceExecutingRef.current) {
         void desktopInvoke<boolean>("cancel_agent_task").catch(() => false);
       }
@@ -294,6 +295,16 @@ export default function App() {
     if (voiceSessionRef.current) { stopVoiceSession(); return; }
     if (getPlatformKind() === "desktop") {
       try {
+        // A rapid Stop → Start must not let the previous session's delayed
+        // cancellation epoch cancel the first command of the new session.
+        const pendingCancel = cancelVoiceCommandPromiseRef.current;
+        if (pendingCancel) {
+          await pendingCancel;
+          if (cancelVoiceCommandPromiseRef.current === pendingCancel) {
+            cancelVoiceCommandPromiseRef.current = null;
+          }
+          if (voiceSessionRef.current) return;
+        }
         const cloudReady = await desktopInvoke<boolean>("has_tencent_asr_credentials");
         if (cloudReady) {
           voiceSessionIdRef.current += 1;
