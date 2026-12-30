@@ -27,7 +27,7 @@ pub fn is_wechat_search_control_summary(summary: &ControlSummary) -> bool {
     // search identity so a failed Ctrl+F can never redirect the query into chat.
     let kind = summary.control_type.to_ascii_lowercase();
     let editable = kind.contains("edit") || kind.contains("编辑")
-        || kind.contains("文本框") || kind.contains("custom");
+        || kind.contains("文本框") || kind.contains("custom") || kind.contains("自定义");
     editable && (identity.contains("search") || identity.contains("搜索"))
 }
 
