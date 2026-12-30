@@ -270,6 +270,13 @@ fn is_browser_voice_command(lower: &str) -> bool {
         || (lower.contains("搜索") && !search_is_explicitly_targeted_at_another_app(lower))
 }
 
+fn is_browser_tab_navigation_command(lower: &str) -> bool {
+    [
+        "下一个标签", "下个标签", "上一个标签", "前一个标签", "上个标签",
+        "切换标签", "浏览器标签",
+    ].iter().any(|phrase| lower.contains(phrase))
+}
+
 fn is_supported_browser_process(name: &str) -> bool {
     matches!(
         name.to_ascii_lowercase().as_str(),
@@ -559,7 +566,11 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
             if target.is_empty() {
                 return Err("请说出要切换到的软件或窗口名称，例如：切换到微信。".into());
             }
-            return window_inspection::manage_window("activate", Some(target));
+            // "切换到下一个标签" is browser navigation, not a request to
+            // activate a desktop window whose title happens to contain that phrase.
+            if !is_browser_tab_navigation_command(&lower) {
+                return window_inspection::manage_window("activate", Some(target));
+            }
         }
 
         // Common window controls are available for any foreground app.
@@ -1886,6 +1897,15 @@ mod tests {
         assert!(is_wechat_process_name("WeChatApp.exe"));
         assert!(!is_wechat_process_name("chrome.exe"));
         assert!(!is_wechat_process_name("wechat-helper.exe"));
+    }
+
+    #[test]
+    fn browser_tab_switch_phrases_are_not_misrouted_to_window_activation() {
+        assert!(is_browser_tab_navigation_command("切换到下一个标签"));
+        assert!(is_browser_tab_navigation_command("切换到上一个标签页"));
+        assert!(is_browser_tab_navigation_command("切换标签"));
+        assert!(!is_browser_tab_navigation_command("切换到微信"));
+        assert!(!is_browser_tab_navigation_command("切换到 Excel"));
     }
 
     #[test]
