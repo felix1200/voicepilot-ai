@@ -270,7 +270,7 @@ fn set_wechat_search_value_on_com_thread(
     ensure_active()?;
     pattern.set_value(&expected_value)
         .map_err(|_| "Windows UI Automation 未能写入微信搜索框。".to_string())?;
-    crate::ensure_voice_command_not_cancelled(cancel_epoch)?;
+    ensure_active()?;
 
     let actual = pattern.get_value()
         .map_err(|_| "备用输入已提交，但无法从微信搜索框读回文字。".to_string())?;
