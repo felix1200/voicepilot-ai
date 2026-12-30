@@ -270,8 +270,12 @@ export default function App() {
     voiceSessionIdRef.current += 1;
     voiceCommandQueueRef.current = [];
     voiceSessionRef.current = false;
-    if (voiceExecutingRef.current && getPlatformKind() === "desktop") {
-      void desktopInvoke<boolean>("cancel_agent_task").catch(() => false);
+    if (getPlatformKind() === "desktop") {
+      // Cancel any in-flight native multi-step action as well as agent tasks.
+      void desktopInvoke<boolean>("cancel_voice_command").catch(() => false);
+      if (voiceExecutingRef.current) {
+        void desktopInvoke<boolean>("cancel_agent_task").catch(() => false);
+      }
     }
     setVoiceSessionActive(false);
     if (restartTimerRef.current !== null) {
