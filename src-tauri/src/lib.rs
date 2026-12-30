@@ -531,10 +531,22 @@ fn wait_for_wechat_search_focus(expected_process_id: u32) -> Result<ui_automatio
             return Ok(focus);
         }
 
-        // Some Qt-based WeChat releases expose the top-level window as the
-        // focused UIA element even while the actual search widget is a child.
-        // Enumerate the descendants and explicitly focus the unique search edit
-        // instead of treating the root window as a valid typing target.
+        // Certain WeChat Qt builds expose no child edit control at all: both
+        // UIA and Win32 report the Qt top-level window as the keyboard target.
+        // Accept this narrow context only immediately after this command sent
+        // Ctrl+F, and only while the same WeChat process remains foregrounded.
+        // The caller uses clipboard paste (not blind UIA ValuePattern writes)
+        // and never opens a contact automatically on this un-readable path.
+        if focus.process_id == expected_process_id
+            && is_wechat_process_name(&process_name)
+            && ui_automation::is_wechat_qt_search_context(&focus)
+            && window_inspection::foreground_process_id() == Some(expected_process_id)
+            && window_inspection::foreground_gui_focus_matches_process(expected_process_id) {
+            return Ok(focus);
+        }
+
+        // If Qt exposes a child search control, enumerate and focus the unique
+        // accessible search edit rather than treating an arbitrary root as editable.
         last_window_focus = Some(focus);
         match ui_automation::focus_wechat_search_control(expected_process_id) {
             Ok(search_control) => return Ok(search_control),
@@ -1109,9 +1121,11 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 // Reuse it instead of making a second COM/UIA focus query that can stall.
                 let focus = initial_focus;
                 let confirmed_process = window_inspection::process_name_for_id(focus.process_id);
+                let qt_search_context = ui_automation::is_wechat_qt_search_context(&focus)
+                    && window_inspection::foreground_gui_focus_matches_process(process_id);
                 if !is_wechat_process_name(&confirmed_process) || !focus.is_enabled || focus.is_offscreen
                     || !focus.has_keyboard_focus || focus.is_password
-                    || !ui_automation::is_wechat_search_control_summary(&focus)
+                    || !(ui_automation::is_wechat_search_control_summary(&focus) || qt_search_context)
                     || window_inspection::foreground_process_id() != Some(process_id)
                     || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
                 {
@@ -1131,10 +1145,21 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 // custom controls report a successful UIA value update without
                 // dispatching the input events that actually update the search UI.
                 // Re-confirm the focused search control immediately before typing.
-                let current = ui_automation::verify_wechat_search_control_focus(focus.clone())?;
+                let current = if qt_search_context {
+                    let current = ui_automation::focused_control_summary()?;
+                    if !ui_automation::is_wechat_qt_search_context(&current)
+                        || !ui_automation::is_same_control_identity(&current, &focus)
+                        || !window_inspection::foreground_gui_focus_matches_process(process_id) {
+                        return Err("微信 Qt 搜索上下文在输入前发生变化；本次没有输入搜索词。".into());
+                    }
+                    current
+                } else {
+                    ui_automation::verify_wechat_search_control_focus(focus.clone())?
+                };
                 if current.process_id != focus.process_id
                     || !current.is_enabled || current.is_offscreen || !current.has_keyboard_focus || current.is_password
-                    || !ui_automation::is_wechat_search_control_summary(&current)
+                    || !(ui_automation::is_wechat_search_control_summary(&current)
+                        || (qt_search_context && ui_automation::is_wechat_qt_search_context(&current)))
                     || window_inspection::foreground_process_id() != Some(process_id)
                     || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
                 {
@@ -1146,6 +1171,27 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     ));
                 }
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
+                if qt_search_context {
+                    // UIA exposes only the Qt root in this build. After Ctrl+F
+                    // was sent by this command, keep the same root/process focus,
+                    // select the search text, then paste Unicode through clipboard.
+                    shortcut(&mut enigo, Key::A)?;
+                    thread::sleep(Duration::from_millis(100));
+                    ensure_voice_command_not_cancelled(cancel_epoch)?;
+                    let before_paste = ui_automation::focused_control_summary()?;
+                    if !ui_automation::is_wechat_qt_search_context(&before_paste)
+                        || !ui_automation::is_same_control_identity(&before_paste, &focus)
+                        || window_inspection::foreground_process_id() != Some(process_id)
+                        || !window_inspection::foreground_gui_focus_matches_process(process_id) {
+                        return Err("微信搜索焦点在粘贴前发生变化；为避免输入到其他位置，本次操作已取消。".into());
+                    }
+                    let paste = paste_text_preserving_clipboard(&mut enigo, query, process_id, cancel_epoch)?;
+                    ensure_voice_command_not_cancelled(cancel_epoch)?;
+                    return Ok(format!(
+                        "{} 由于此微信版本只向 UI Automation 暴露 Qt 主窗口，无法读取搜索框文字；请确认搜索框中已出现“{}”。未自动打开联系人。",
+                        paste, query
+                    ));
+                }
                 shortcut(&mut enigo, Key::A)?;
                 // Let the search widget process Select All before injecting Unicode text.
                 thread::sleep(Duration::from_millis(80));
