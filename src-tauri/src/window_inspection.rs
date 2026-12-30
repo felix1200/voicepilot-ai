@@ -192,7 +192,7 @@ pub fn foreground_gui_focus_diagnostic() -> String {
         let relation = if focus == foreground { "与前台窗口相同" }
             else if IsChild(foreground, focus) != 0 { "前台窗口的子控件" }
             else { "非前台窗口子控件" };
-        format!("Win32 键盘焦点：PID={pid}，Class="{class_name}"，Title="{title}"，{relation}")
+        format!("Win32 键盘焦点：PID={pid}，Class={class_name:?}，Title={title:?}，{relation}")
     }
 }
 
