@@ -1139,7 +1139,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     enigo.text(query).map_err(|e| format!("微信搜索框重试输入失败：{e}"))?;
                     thread::sleep(Duration::from_millis(180));
                     ensure_voice_command_not_cancelled(cancel_epoch)?;
-                    verified = ui_automation::verify_focused_edit_value(focus.process_id)?;
+                    verified = ui_automation::verify_focused_edit_value(focus.clone())?;
                 }
                 let mut fallback_result = None;
                 let mut fallback_error = None;
