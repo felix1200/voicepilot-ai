@@ -39,6 +39,21 @@ pub fn is_wechat_search_control_summary(summary: &ControlSummary) -> bool {
     editable && (identity.contains("search") || identity.contains("搜索"))
 }
 
+/// Some WeChat Qt builds expose the top-level Qt window, not the focused
+/// search child, through UI Automation. This is accepted only as a *search
+/// context* after this command has explicitly sent Ctrl+F while WeChat is
+/// foregrounded; it is never treated as a generally editable control.
+pub fn is_wechat_qt_search_context(summary: &ControlSummary) -> bool {
+    summary.name == "微信"
+        && summary.control_type.to_ascii_lowercase().contains("窗口")
+        && summary.class_name == "Qt51514QWindowIcon"
+        && summary.process_id > 0
+        && summary.is_enabled
+        && !summary.is_offscreen
+        && summary.has_keyboard_focus
+        && !summary.is_password
+}
+
 #[cfg(test)]
 mod wechat_search_control_tests {
     use super::{is_wechat_search_control_summary, ControlSummary};
@@ -64,6 +79,19 @@ mod wechat_search_control_tests {
         let other_field = control("输入消息", "Edit", "chat-input");
         assert!(super::is_same_control_identity(&original, &same));
         assert!(!super::is_same_control_identity(&original, &other_field));
+    }
+
+    #[test]
+    fn recognizes_only_the_known_wechat_qt_root_as_a_search_context() {
+        let mut root = control("微信", "窗口", "");
+        root.class_name = "Qt51514QWindowIcon".into();
+        assert!(super::is_wechat_qt_search_context(&root));
+        assert!(!super::is_wechat_search_control_summary(&root));
+        root.has_keyboard_focus = false;
+        assert!(!super::is_wechat_qt_search_context(&root));
+        root.has_keyboard_focus = true;
+        root.class_name = "OtherWindow".into();
+        assert!(!super::is_wechat_qt_search_context(&root));
     }
 
     #[test]
