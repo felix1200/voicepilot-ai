@@ -807,10 +807,14 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
             None
         };
         if let Some((key, message)) = common_shortcut {
-            if window_inspection::foreground_process_id().is_none() {
-                return Err("无法确认当前活动窗口。为避免把快捷键发送到桌面或错误位置，本次操作已取消。".into());
-            }
+            let expected_pid = window_inspection::foreground_process_id()
+                .ok_or_else(|| "无法确认当前活动窗口。为避免把快捷键发送到桌面或错误位置，本次操作已取消。".to_string())?;
+            ensure_voice_command_not_cancelled(cancel_epoch)?;
             shortcut(&mut enigo, key)?;
+            ensure_voice_command_not_cancelled(cancel_epoch)?;
+            if window_inspection::foreground_process_id() != Some(expected_pid) {
+                return Err("快捷键已发出，但活动窗口随后发生变化；请检查当前应用状态。".into());
+            }
             return Ok(message.into());
         }
 
