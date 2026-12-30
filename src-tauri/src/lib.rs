@@ -1133,7 +1133,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     // Keyboard Unicode injection can be ignored by some custom WeChat
                     // search widgets. Try a direct UIA ValuePattern write only while
                     // the same explicitly identified search control still owns focus.
-                    match ui_automation::set_wechat_search_value(focus.clone(), query.to_string()) {
+                    match ui_automation::set_wechat_search_value(focus.clone(), query.to_string(), cancel_epoch) {
                         Ok(message) => {
                             fallback_result = Some(message);
                             verified = Some(query.to_string());
