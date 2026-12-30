@@ -1038,13 +1038,36 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 }
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
                 shortcut(&mut enigo, Key::A)?;
+                // Let the search widget process Select All before injecting Unicode text.
+                thread::sleep(Duration::from_millis(80));
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
                 enigo.text(query).map_err(|e| format!("微信搜索框键盘输入失败：{e}"))?;
                 // Give WeChat's custom search widget a short moment to process Unicode input
                 // before asking UI Automation to read the value back.
                 thread::sleep(Duration::from_millis(150));
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
-                let verified = ui_automation::verify_focused_edit_value(focus.process_id, query.to_string())?;
+                let mut verified = ui_automation::verify_focused_edit_value(focus.process_id, query.to_string())?;
+                // If UIA can read the field and reports a mismatch, retry once after
+                // confirming the same editable search control still owns keyboard focus.
+                if verified.as_deref().is_some_and(|actual| actual != query) {
+                    let retry_focus = ui_automation::focused_control_summary()?;
+                    if retry_focus.process_id != focus.process_id || !retry_focus.is_enabled
+                        || retry_focus.is_offscreen || !retry_focus.has_keyboard_focus
+                        || retry_focus.is_password || !ui_automation::is_wechat_search_control_summary(&retry_focus)
+                        || window_inspection::foreground_process_id() != Some(process_id)
+                        || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
+                    {
+                        return Err("微信搜索词首次输入未通过核验，且重试前搜索框已失去焦点；请检查当前窗口。".into());
+                    }
+                    ensure_voice_command_not_cancelled(cancel_epoch)?;
+                    shortcut(&mut enigo, Key::A)?;
+                    thread::sleep(Duration::from_millis(80));
+                    ensure_voice_command_not_cancelled(cancel_epoch)?;
+                    enigo.text(query).map_err(|e| format!("微信搜索框重试输入失败：{e}"))?;
+                    thread::sleep(Duration::from_millis(180));
+                    ensure_voice_command_not_cancelled(cancel_epoch)?;
+                    verified = ui_automation::verify_focused_edit_value(focus.process_id, query.to_string())?;
+                }
                 let write_result = match verified.as_deref() {
                     Some(actual) if actual == query =>
                         "已通过键盘输入微信搜索词，并精确读回核验。".to_string(),
