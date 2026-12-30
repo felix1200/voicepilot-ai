@@ -201,6 +201,34 @@ pub fn foreground_gui_focus_diagnostic() -> String {
     "Win32 键盘焦点诊断仅支持 Windows。".into()
 }
 
+#[cfg(target_os = "windows")]
+pub fn foreground_gui_focus_matches_process(expected_process_id: u32) -> bool {
+    use std::mem::zeroed;
+    use winapi::um::winuser::{
+        GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, IsChild, GUITHREADINFO,
+    };
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if foreground.is_null() { return false; }
+        let thread_id = GetWindowThreadProcessId(foreground, std::ptr::null_mut());
+        if thread_id == 0 { return false; }
+        let mut info: GUITHREADINFO = zeroed();
+        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        if GetGUIThreadInfo(thread_id, &mut info) == 0 || info.hwndFocus.is_null() {
+            return false;
+        }
+        let mut focus_pid = 0u32;
+        GetWindowThreadProcessId(info.hwndFocus, &mut focus_pid);
+        focus_pid == expected_process_id
+            && (info.hwndFocus == foreground || IsChild(foreground, info.hwndFocus) != 0)
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn foreground_gui_focus_matches_process(_expected_process_id: u32) -> bool {
+    false
+}
+
 /// Fail closed unless the foreground window title visibly identifies the requested
 /// contact. A one-character query is too ambiguous to use as identity evidence.
 pub fn window_title_identifies_contact(title: &str, recipient: &str) -> bool {
