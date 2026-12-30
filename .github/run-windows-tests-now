@@ -1,1 +1,1 @@
-Run Windows tests for WeChat clipboard paste fallback
+Run Windows tests after correcting the Win32 focus diagnostic format string
