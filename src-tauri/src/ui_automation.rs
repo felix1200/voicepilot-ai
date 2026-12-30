@@ -221,13 +221,13 @@ fn verify_focused_edit_value_on_com_thread(expected_process_id: u32, expected_va
 }
 
 #[cfg(target_os = "windows")]
-fn set_wechat_search_value_on_com_thread(expected_process_id: u32, expected_value: String) -> Result<String, String> {
+fn set_wechat_search_value_on_com_thread(expected_control: ControlSummary, expected_value: String) -> Result<String, String> {
     use uiautomation::{patterns::UIValuePattern, UIAutomation};
 
     if expected_value.is_empty() || expected_value.chars().count() > 80 {
         return Err("微信搜索词长度无效；未执行备用输入。".into());
     }
-    if crate::window_inspection::foreground_process_id() != Some(expected_process_id)
+    if crate::window_inspection::foreground_process_id() != Some(expected_control.process_id)
         || !crate::window_inspection::foreground_process_name().as_deref().is_some_and(|name| {
             matches!(name.to_ascii_lowercase().as_str(),
                 "wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe")
@@ -240,10 +240,17 @@ fn set_wechat_search_value_on_com_thread(expected_process_id: u32, expected_valu
     let element = automation.get_focused_element()
         .map_err(|_| "备用输入前无法读取微信搜索框焦点。".to_string())?;
     let summary = summarize_element(&element);
-    if summary.process_id != expected_process_id || !summary.is_enabled || summary.is_offscreen
+    // Require the exact same control snapshot, not merely another search-like
+    // field in the same WeChat process.
+    if summary.process_id != expected_control.process_id
+        || summary.name != expected_control.name
+        || summary.control_type != expected_control.control_type
+        || summary.automation_id != expected_control.automation_id
+        || summary.class_name != expected_control.class_name
+        || !summary.is_enabled || summary.is_offscreen
         || !summary.has_keyboard_focus || summary.is_password
         || !is_wechat_search_control_summary(&summary) {
-        return Err("备用输入已取消：当前焦点不再是已确认的微信搜索框。".into());
+        return Err("备用输入已取消：当前焦点已不再是此前确认的同一个微信搜索框。".into());
     }
 
     let pattern = element.get_pattern::<UIValuePattern>()
@@ -259,25 +266,25 @@ fn set_wechat_search_value_on_com_thread(expected_process_id: u32, expected_valu
     if actual != expected_value {
         return Err("微信搜索框备用输入读回内容不一致；未继续操作。".into());
     }
-    if crate::window_inspection::foreground_process_id() != Some(expected_process_id) {
+    if crate::window_inspection::foreground_process_id() != Some(expected_control.process_id) {
         return Err("备用输入后微信活动窗口发生变化；后续操作已停止。".into());
     }
     Ok("已通过 Windows UI Automation 备用写入，并精确读回核验。".into())
 }
 
 #[cfg(target_os = "windows")]
-pub fn set_wechat_search_value(expected_process_id: u32, expected_value: String) -> Result<String, String> {
+pub fn set_wechat_search_value(expected_control: ControlSummary, expected_value: String) -> Result<String, String> {
     use std::{sync::mpsc, time::Duration};
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::spawn(move || {
-        let _ = tx.send(set_wechat_search_value_on_com_thread(expected_process_id, expected_value));
+        let _ = tx.send(set_wechat_search_value_on_com_thread(expected_control, expected_value));
     });
     rx.recv_timeout(Duration::from_secs(2))
         .map_err(|_| "微信搜索框备用输入超时（2 秒）；请检查当前搜索框。".to_string())?
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn set_wechat_search_value(_expected_process_id: u32, _expected_value: String) -> Result<String, String> {
+pub fn set_wechat_search_value(_expected_control: ControlSummary, _expected_value: String) -> Result<String, String> {
     Err("微信搜索框备用输入仅支持 Windows 桌面版。".into())
 }
 
