@@ -1,7 +1,7 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::{fs, net::IpAddr, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Mutex}, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{fs, net::IpAddr, path::PathBuf, sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Mutex}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use url::Url;
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
@@ -16,6 +16,16 @@ mod tencent_asr;
 mod workflow;
 
 static AGENT_TASK_RUNNING: AtomicBool = AtomicBool::new(false);
+// Incremented when the user presses Stop; multi-step native commands check this between actions.
+static VOICE_COMMAND_CANCEL_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+fn ensure_voice_command_not_cancelled(start_epoch: u64) -> Result<(), String> {
+    if VOICE_COMMAND_CANCEL_EPOCH.load(Ordering::SeqCst) != start_epoch {
+        Err("已收到停止指令，VoicePilot 已中止后续电脑操作。请检查当前软件中已完成的部分。".into())
+    } else {
+        Ok(())
+    }
+}
 static AGENT_CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
 // Serialize task start, cancellation, and teardown so a late start reset cannot erase a cancel.
 static AGENT_TASK_CONTROL: Mutex<()> = Mutex::new(());
@@ -489,6 +499,8 @@ fn is_supported_excel_cell_focus(control_type: &str, name: &str) -> bool {
 /// Voice-first actions for the three priority workflows. Never executes shell commands.
 #[tauri::command]
 fn execute_voice_command(transcript: String) -> Result<String, String> {
+    let cancel_epoch = VOICE_COMMAND_CANCEL_EPOCH.load(Ordering::SeqCst);
+    ensure_voice_command_not_cancelled(cancel_epoch)?;
     let spoken = transcript.trim();
     if contains_multiple_app_groups(spoken) {
         return Err("目前还不能安全地连续操作多个软件。本次跨应用任务没有执行，请先分别说出每个软件中的单独操作。".into());
@@ -1140,6 +1152,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
             let excel_process_id = window_inspection::foreground_process_id()
                 .ok_or_else(|| "无法确认 Excel 活动窗口的进程 ID。".to_string())?;
             for (index, value) in values.iter().enumerate() {
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
                 if window_inspection::foreground_process_id() != Some(excel_process_id)
                     || !window_inspection::foreground_process_name().as_deref().is_some_and(is_excel_process_name)
                 {
@@ -1160,6 +1173,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                     ));
                 }
                 if !value.is_empty() {
+                    ensure_voice_command_not_cancelled(cancel_epoch)?;
                     enigo.text(value).map_err(|e| format!("Excel 单元格输入失败：{e}"))?;
                     if window_inspection::foreground_process_id() != Some(excel_process_id)
                         || !window_inspection::foreground_process_name().as_deref().is_some_and(is_excel_process_name)
@@ -1170,6 +1184,7 @@ fn execute_voice_command(transcript: String) -> Result<String, String> {
                         .map_err(|error| format!("第 {} 个单元格的文字已发送，但未能完成准确读回核验：{} 后续输入已停止。", index + 1, error))?;
                 }
                 if index + 1 < values.len() {
+                    ensure_voice_command_not_cancelled(cancel_epoch)?;
                     enigo.key(Key::Tab, Direction::Click).map_err(|e| e.to_string())?;
                     if window_inspection::foreground_process_id() != Some(excel_process_id)
                         || !window_inspection::foreground_process_name().as_deref().is_some_and(is_excel_process_name)
@@ -1607,6 +1622,13 @@ async fn execute_agent_task(app: AppHandle, task: String) -> Result<agent_execut
 }
 
 #[tauri::command]
+#[tauri::command]
+fn cancel_voice_command() -> bool {
+    VOICE_COMMAND_CANCEL_EPOCH.fetch_add(1, Ordering::SeqCst);
+    true
+}
+
+#[tauri::command]
 fn cancel_agent_task() -> bool {
     let _control = AGENT_TASK_CONTROL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let running = AGENT_TASK_RUNNING.load(Ordering::SeqCst);
@@ -1700,6 +1722,7 @@ pub fn run() {
             inspect_open_windows,
             open_website,
             execute_voice_command,
+            cancel_voice_command,
             get_ollama_status,
             get_local_runtime_manifest,
             get_local_ai_install_status,
