@@ -432,6 +432,12 @@ fn parse_excel_row_values(data: &str) -> Result<Vec<String>, String> {
     Ok(values)
 }
 
+fn trim_voice_trailing_punctuation(value: &str) -> &str {
+    value.trim().trim_end_matches(|character: char| {
+        matches!(character, '。' | '！' | '？' | '，' | ',' | '!' | '?' | '；' | ';' | '、')
+    }).trim()
+}
+
 fn parse_wechat_contact_search(spoken: &str) -> Option<&str> {
     const PREFIXES: [&str; 13] = [
         "搜索微信联系人", "在微信里搜索", "在微信中搜索",
@@ -938,7 +944,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
             }
 
             let query = ["搜索网页", "搜索", "打开网页", "打开网站", "打开网址", "浏览器打开"]
-                .iter().find_map(|marker| spoken.find(marker).map(|i| spoken[i + marker.len()..].trim()))
+                .iter().find_map(|marker| spoken.find(marker).map(|i| trim_voice_trailing_punctuation(&spoken[i + marker.len()..])))
                 .unwrap_or("");
             if query.is_empty() && lower.contains("打开浏览器") {
                 open::that_detached("https://www.google.com")
@@ -1880,6 +1886,13 @@ mod tests {
         assert!(is_wechat_process_name("WeChatApp.exe"));
         assert!(!is_wechat_process_name("chrome.exe"));
         assert!(!is_wechat_process_name("wechat-helper.exe"));
+    }
+
+    #[test]
+    fn voice_query_trims_asr_sentence_punctuation_without_changing_urls() {
+        assert_eq!(trim_voice_trailing_punctuation("https://example.com。"), "https://example.com");
+        assert_eq!(trim_voice_trailing_punctuation("今天的 AI 新闻！"), "今天的 AI 新闻");
+        assert_eq!(trim_voice_trailing_punctuation("张三"), "张三");
     }
 
     #[test]
