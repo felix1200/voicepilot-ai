@@ -221,10 +221,22 @@ fn verify_focused_edit_value_on_com_thread(expected_process_id: u32) -> Result<O
 }
 
 #[cfg(target_os = "windows")]
-fn set_wechat_search_value_on_com_thread(expected_control: ControlSummary, expected_value: String, cancel_epoch: u64) -> Result<String, String> {
+fn set_wechat_search_value_on_com_thread(
+    expected_control: ControlSummary,
+    expected_value: String,
+    cancel_epoch: u64,
+    local_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<String, String> {
+    use std::sync::atomic::Ordering;
     use uiautomation::{patterns::UIValuePattern, UIAutomation};
 
-    crate::ensure_voice_command_not_cancelled(cancel_epoch)?;
+    let ensure_active = || {
+        if local_cancel.load(Ordering::SeqCst) {
+            return Err("微信搜索框备用输入已超时取消；没有继续发起写入。".to_string());
+        }
+        crate::ensure_voice_command_not_cancelled(cancel_epoch)
+    };
+    ensure_active()?;
     if expected_value.is_empty() || expected_value.chars().count() > 80 {
         return Err("微信搜索词长度无效；未执行备用输入。".into());
     }
@@ -255,7 +267,7 @@ fn set_wechat_search_value_on_com_thread(expected_control: ControlSummary, expec
     if pattern.is_readonly().unwrap_or(true) {
         return Err("微信搜索框为只读状态，备用输入已取消。".into());
     }
-    crate::ensure_voice_command_not_cancelled(cancel_epoch)?;
+    ensure_active()?;
     pattern.set_value(&expected_value)
         .map_err(|_| "Windows UI Automation 未能写入微信搜索框。".to_string())?;
     crate::ensure_voice_command_not_cancelled(cancel_epoch)?;
@@ -274,13 +286,31 @@ fn set_wechat_search_value_on_com_thread(expected_control: ControlSummary, expec
 
 #[cfg(target_os = "windows")]
 pub fn set_wechat_search_value(expected_control: ControlSummary, expected_value: String, cancel_epoch: u64) -> Result<String, String> {
-    use std::{sync::mpsc, time::Duration};
+    use std::sync::{atomic::{AtomicBool, Ordering}, mpsc, Arc};
+    use std::time::Duration;
+
+    let local_cancel = Arc::new(AtomicBool::new(false));
+    let worker_cancel = Arc::clone(&local_cancel);
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::spawn(move || {
-        let _ = tx.send(set_wechat_search_value_on_com_thread(expected_control, expected_value, cancel_epoch));
+        let _ = tx.send(set_wechat_search_value_on_com_thread(
+            expected_control, expected_value, cancel_epoch, worker_cancel,
+        ));
     });
-    rx.recv_timeout(Duration::from_secs(2))
-        .map_err(|_| "微信搜索框备用输入超时（2 秒）；请检查当前搜索框。".to_string())?
+
+    match rx.recv_timeout(Duration::from_secs(2)) {
+        Ok(result) => result,
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            // The worker checks this flag immediately before the UIA write and
+            // after each blocking UIA call, preventing a timed-out queued worker
+            // from starting a late write once it resumes.
+            local_cancel.store(true, Ordering::SeqCst);
+            Err("微信搜索框备用输入超时（2 秒）；已发出取消信号，请检查当前搜索框。".to_string())
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            Err("微信搜索框备用输入线程异常退出；请检查当前搜索框。".to_string())
+        }
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
