@@ -1301,8 +1301,18 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
             {
                 return Err("我没有确认到当前活动应用中一个已获得焦点的普通文本输入框。为避免把文字输入到错误位置，本次没有输入。请先点选目标输入框，再说“输入……” 。".into());
             }
+            ensure_voice_command_not_cancelled(cancel_epoch)?;
             enigo.text(text).map_err(|e| format!("文字输入失败：{e}"))?;
-            return Ok(format!("已向当前输入框输入 {} 个字符。尚未提交表单或发送内容。", text.chars().count()));
+            ensure_voice_command_not_cancelled(cancel_epoch)?;
+            let after = ui_automation::focused_control_summary()?;
+            if after.process_id != focused.process_id || !after.is_enabled
+                || !after.has_keyboard_focus || after.is_password
+                || !is_supported_text_control_type(&after.control_type)
+                || window_inspection::foreground_process_id() != Some(focused.process_id)
+            {
+                return Err("文字已发送到输入框，但输入后无法确认原输入框仍处于焦点；请检查是否完整输入，未继续执行后续操作。".into());
+            }
+            return Ok(format!("已向当前输入框输入 {} 个字符，并确认焦点仍在原应用。尚未提交表单或发送内容。", text.chars().count()));
         }
 
         // Small compatibility fallback from the previous preview.
