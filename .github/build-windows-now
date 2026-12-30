@@ -16,3 +16,6 @@ Build request: rerun all Rust safety tests and package Windows installer after r
 Build request: package Windows installer from fully tested main commit fd76c704037d85c87b57c8a23875690564f39138, including Stop/Start cancellation race guard and WeChat search UIA fallback. 2026-12-30.
 
 Build request: package WeChat Qt descendant search-focus fix after Windows tests passed; commit 75ee0e9be842e3b32a25e27faa07ef2c58aa1607. 2026-12-30.
+
+
+Build request: package guarded WeChat Qt Ctrl+F keyboard fallback after Windows frontend and Rust tests passed; source commit 331f06490f4d69df08dba8a3b7848c51e8b1bbab. 2026-12-30.
