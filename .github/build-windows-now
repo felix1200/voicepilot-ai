@@ -10,3 +10,5 @@ Build request: verify keyboard-first WeChat search input, reject non-search Edit
 Build request: run full Rust tests and build Windows installer after cancellable native command worker changes. 2026-12-29.
 
 Build request: rerun Rust safety-policy tests and Windows installer after removing duplicate Tauri command attribute; include async cancellable native worker. 2026-12-30.
+
+Build request: rerun all Rust safety tests and package Windows installer after rejecting multiline Excel input before field trimming. 2026-12-30.
