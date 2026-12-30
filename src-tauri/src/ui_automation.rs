@@ -195,7 +195,12 @@ fn verify_focused_edit_value_on_com_thread(expected_process_id: u32, expected_va
     if summary.process_id != expected_process_id || !summary.is_enabled || summary.is_offscreen
         || !summary.has_keyboard_focus || summary.is_password
         || !is_wechat_search_control_summary(&summary) {
-        return Err("输入搜索词后，微信搜索框不再持有键盘焦点。".into());
+        return Err(format!(
+            "输入搜索词后焦点核验失败。当前控件：名称“{}”，类型“{}”，AutomationId“{}”，Class“{}”，进程ID={}，可用={}，屏幕内={}，键盘焦点={}，密码框={}。",
+            summary.name, summary.control_type, summary.automation_id, summary.class_name,
+            summary.process_id, summary.is_enabled, !summary.is_offscreen,
+            summary.has_keyboard_focus, summary.is_password
+        ));
     }
     if !crate::window_inspection::foreground_process_name().as_deref().is_some_and(|name| {
         matches!(name.to_ascii_lowercase().as_str(),
