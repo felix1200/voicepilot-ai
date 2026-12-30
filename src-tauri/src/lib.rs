@@ -1127,13 +1127,17 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     verified = ui_automation::verify_focused_edit_value(focus.process_id, query.to_string())?;
                 }
                 let mut fallback_result = None;
+                let mut fallback_error = None;
                 if verified.as_deref() != Some(query) {
                     // Keyboard Unicode injection can be ignored by some custom WeChat
                     // search widgets. Try a direct UIA ValuePattern write only while
                     // the same explicitly identified search control still owns focus.
-                    if let Ok(message) = ui_automation::set_wechat_search_value(focus.clone(), query.to_string()) {
-                        fallback_result = Some(message);
-                        verified = Some(query.to_string());
+                    match ui_automation::set_wechat_search_value(focus.clone(), query.to_string()) {
+                        Ok(message) => {
+                            fallback_result = Some(message);
+                            verified = Some(query.to_string());
+                        }
+                        Err(error) => fallback_error = Some(error),
                     }
                 }
                 let write_result = match verified.as_deref() {
@@ -1141,8 +1145,8 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                         "已通过键盘输入微信搜索词，并精确读回核验。".to_string()),
                     Some(_) =>
                         return Err("已尝试向微信搜索框输入，但读回内容与搜索词不一致；请检查搜索框，未继续执行。".into()),
-                    None =>
-                        return Err("键盘输入未能确认，Windows UI Automation 备用写入也不可用；未使用会覆盖剪贴板的方案，请检查微信搜索框。".into()),
+                    None => return Err(fallback_error.unwrap_or_else(||
+                        "键盘输入未能确认，Windows UI Automation 备用写入也不可用；请检查微信搜索框。".into())),
                 };
                 if window_inspection::foreground_process_id() != Some(process_id)
                     || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
