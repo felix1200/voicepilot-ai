@@ -514,6 +514,33 @@ fn is_supported_edit_control_type(control_type: &str) -> bool {
     kind.contains("edit") || kind.contains("编辑") || kind.contains("文本框")
 }
 
+#[cfg(target_os = "windows")]
+fn wait_for_wechat_search_focus(expected_process_id: u32) -> Result<ui_automation::ControlSummary, String> {
+    use std::{thread, time::Duration};
+
+    // WeChat creates/focuses its floating search field asynchronously after Ctrl+F.
+    // Poll briefly for that transition instead of treating the first stale UIA snapshot
+    // as a permanent failure. A UIA timeout still fails immediately and safely.
+    let mut latest = None;
+    for attempt in 0..4 {
+        let focus = ui_automation::focused_control_summary()?;
+        let process_name = window_inspection::process_name_for_id(focus.process_id);
+        let ready = focus.process_id == expected_process_id
+            && is_wechat_process_name(&process_name)
+            && focus.is_enabled && !focus.is_offscreen
+            && focus.has_keyboard_focus && !focus.is_password
+            && ui_automation::is_wechat_search_control_summary(&focus);
+        if ready {
+            return Ok(focus);
+        }
+        latest = Some(focus);
+        if attempt < 3 {
+            thread::sleep(Duration::from_millis(120));
+        }
+    }
+    latest.ok_or_else(|| "无法读取微信搜索框焦点。".to_string())
+}
+
 fn is_supported_text_control_type(control_type: &str) -> bool {
     let kind = control_type.to_lowercase();
     kind.contains("edit") || kind.contains("编辑")
@@ -1015,7 +1042,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 shortcut(&mut enigo, Key::F)?;
                 thread::sleep(Duration::from_millis(300));
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
-                let initial_focus = ui_automation::focused_control_summary()?;
+                let initial_focus = wait_for_wechat_search_focus(process_id)?;
                 let focus_process = window_inspection::process_name_for_id(initial_focus.process_id);
                 if !is_wechat_process_name(&focus_process)
                     || window_inspection::foreground_process_id() != Some(process_id)
