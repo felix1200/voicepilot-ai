@@ -1,1 +1,2 @@
 Run Windows tests for Qt-only WeChat search focus and guarded clipboard paste fallback
+Validate empty-clipboard paste fallback
