@@ -274,7 +274,7 @@ fn set_wechat_search_value_on_com_thread(
 
     let actual = pattern.get_value()
         .map_err(|_| "备用输入已提交，但无法从微信搜索框读回文字。".to_string())?;
-    crate::ensure_voice_command_not_cancelled(cancel_epoch)?;
+    ensure_active()?;
     if actual != expected_value {
         return Err("微信搜索框备用输入读回内容不一致；未继续操作。".into());
     }
