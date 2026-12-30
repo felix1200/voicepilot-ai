@@ -443,6 +443,7 @@ fn parse_wechat_contact_search(spoken: &str) -> Option<&str> {
     let query = trimmed[index + prefix.len()..]
         .trim()
         .trim_start_matches(|c: char| matches!(c, '：' | ':' | '，' | ',' | '、' | ' '))
+        .trim_end_matches(|c: char| matches!(c, '。' | '！' | '？' | '，' | ',' | '!' | '?' | '；' | ';'))
         .trim_end_matches("联系人")
         .trim_end_matches("好友")
         .trim_end_matches(|c: char| matches!(c, '。' | '！' | '？' | '，' | ',' | '!' | '?' | '；' | ';'))
@@ -1860,6 +1861,7 @@ mod tests {
         assert_eq!(parse_wechat_contact_search("搜索微信联系人李四"), Some("李四"));
         assert_eq!(parse_wechat_contact_search("微信中搜索张三联系人"), Some("张三"));
         assert_eq!(parse_wechat_contact_search("微信搜索：张三。"), Some("张三"));
+        assert_eq!(parse_wechat_contact_search("微信搜索张三联系人。"), Some("张三"));
         assert_eq!(parse_wechat_contact_search("在微信里搜索，产品讨论群！"), Some("产品讨论群"));
         assert_eq!(parse_wechat_contact_search("微信搜索"), None);
         assert_eq!(parse_wechat_contact_search("微信搜索不要删除文件"), None);
