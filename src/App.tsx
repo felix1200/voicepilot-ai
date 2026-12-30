@@ -204,8 +204,8 @@ export default function App() {
     setTask(transcript);
     setNotice("已听到：“" + transcript + "”。正在执行允许的电脑操作…");
     try {
-      // A command already handed to Windows cannot always be interrupted mid-action.
-      // The session token prevents stale results and queued commands from continuing afterward.
+      // Native multi-step actions now receive an explicit Stop signal and check it between UI actions.
+      // The session token also prevents stale results and queued commands from continuing afterward.
       const useAgent = shouldUseDesktopAgent(transcript);
       const result = useAgent
         ? await desktopInvoke<AgentExecutionResult>("execute_agent_task", { task: transcript })
