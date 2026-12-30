@@ -18,6 +18,14 @@ pub struct ControlSummary {
 /// than the standard Edit control. Accept that only when its accessible
 /// identity explicitly says "search"/"搜索"; a generic custom control is not
 /// sufficient evidence that typing is safe.
+pub fn is_same_control_identity(left: &ControlSummary, right: &ControlSummary) -> bool {
+    left.process_id == right.process_id
+        && left.name == right.name
+        && left.control_type == right.control_type
+        && left.automation_id == right.automation_id
+        && left.class_name == right.class_name
+}
+
 pub fn is_wechat_search_control_summary(summary: &ControlSummary) -> bool {
     let identity = format!(
         "{} {} {}",
@@ -47,6 +55,15 @@ mod wechat_search_control_tests {
             has_keyboard_focus: true,
             is_password: false,
         }
+    }
+
+    #[test]
+    fn control_identity_requires_the_same_process_and_accessible_identity() {
+        let original = control("搜索", "Edit", "search-input");
+        let same = control("搜索", "Edit", "search-input");
+        let other_field = control("输入消息", "Edit", "chat-input");
+        assert!(super::is_same_control_identity(&original, &same));
+        assert!(!super::is_same_control_identity(&original, &other_field));
     }
 
     #[test]
@@ -225,11 +242,7 @@ fn set_wechat_search_value_on_com_thread(expected_control: ControlSummary, expec
     let summary = summarize_element(&element);
     // Require the exact same control snapshot, not merely another search-like
     // field in the same WeChat process.
-    if summary.process_id != expected_control.process_id
-        || summary.name != expected_control.name
-        || summary.control_type != expected_control.control_type
-        || summary.automation_id != expected_control.automation_id
-        || summary.class_name != expected_control.class_name
+    if !is_same_control_identity(&summary, &expected_control)
         || !summary.is_enabled || summary.is_offscreen
         || !summary.has_keyboard_focus || summary.is_password
         || !is_wechat_search_control_summary(&summary) {
