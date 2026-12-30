@@ -221,9 +221,10 @@ fn verify_focused_edit_value_on_com_thread(expected_process_id: u32) -> Result<O
 }
 
 #[cfg(target_os = "windows")]
-fn set_wechat_search_value_on_com_thread(expected_control: ControlSummary, expected_value: String) -> Result<String, String> {
+fn set_wechat_search_value_on_com_thread(expected_control: ControlSummary, expected_value: String, cancel_epoch: u64) -> Result<String, String> {
     use uiautomation::{patterns::UIValuePattern, UIAutomation};
 
+    crate::ensure_voice_command_not_cancelled(cancel_epoch)?;
     if expected_value.is_empty() || expected_value.chars().count() > 80 {
         return Err("微信搜索词长度无效；未执行备用输入。".into());
     }
@@ -254,11 +255,14 @@ fn set_wechat_search_value_on_com_thread(expected_control: ControlSummary, expec
     if pattern.is_readonly().unwrap_or(true) {
         return Err("微信搜索框为只读状态，备用输入已取消。".into());
     }
+    crate::ensure_voice_command_not_cancelled(cancel_epoch)?;
     pattern.set_value(&expected_value)
         .map_err(|_| "Windows UI Automation 未能写入微信搜索框。".to_string())?;
+    crate::ensure_voice_command_not_cancelled(cancel_epoch)?;
 
     let actual = pattern.get_value()
         .map_err(|_| "备用输入已提交，但无法从微信搜索框读回文字。".to_string())?;
+    crate::ensure_voice_command_not_cancelled(cancel_epoch)?;
     if actual != expected_value {
         return Err("微信搜索框备用输入读回内容不一致；未继续操作。".into());
     }
@@ -269,18 +273,18 @@ fn set_wechat_search_value_on_com_thread(expected_control: ControlSummary, expec
 }
 
 #[cfg(target_os = "windows")]
-pub fn set_wechat_search_value(expected_control: ControlSummary, expected_value: String) -> Result<String, String> {
+pub fn set_wechat_search_value(expected_control: ControlSummary, expected_value: String, cancel_epoch: u64) -> Result<String, String> {
     use std::{sync::mpsc, time::Duration};
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::spawn(move || {
-        let _ = tx.send(set_wechat_search_value_on_com_thread(expected_control, expected_value));
+        let _ = tx.send(set_wechat_search_value_on_com_thread(expected_control, expected_value, cancel_epoch));
     });
     rx.recv_timeout(Duration::from_secs(2))
         .map_err(|_| "微信搜索框备用输入超时（2 秒）；请检查当前搜索框。".to_string())?
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn set_wechat_search_value(_expected_control: ControlSummary, _expected_value: String) -> Result<String, String> {
+pub fn set_wechat_search_value(_expected_control: ControlSummary, _expected_value: String, _cancel_epoch: u64) -> Result<String, String> {
     Err("微信搜索框备用输入仅支持 Windows 桌面版。".into())
 }
 
