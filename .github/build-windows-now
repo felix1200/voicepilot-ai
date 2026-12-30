@@ -12,3 +12,5 @@ Build request: run full Rust tests and build Windows installer after cancellable
 Build request: rerun Rust safety-policy tests and Windows installer after removing duplicate Tauri command attribute; include async cancellable native worker. 2026-12-30.
 
 Build request: rerun all Rust safety tests and package Windows installer after rejecting multiline Excel input before field trimming. 2026-12-30.
+
+Build request: package Windows installer from fully tested main commit fd76c704037d85c87b57c8a23875690564f39138, including Stop/Start cancellation race guard and WeChat search UIA fallback. 2026-12-30.
