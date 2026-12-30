@@ -1109,9 +1109,10 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 // Ctrl+A + retype is safe and idempotent when the same field is re-confirmed.
                 if verified.as_deref() != Some(query) {
                     let retry_focus = ui_automation::focused_control_summary()?;
-                    if retry_focus.process_id != focus.process_id || !retry_focus.is_enabled
-                        || retry_focus.is_offscreen || !retry_focus.has_keyboard_focus
-                        || retry_focus.is_password || !ui_automation::is_wechat_search_control_summary(&retry_focus)
+                    if !ui_automation::is_same_control_identity(&retry_focus, &focus)
+                        || !retry_focus.is_enabled || retry_focus.is_offscreen
+                        || !retry_focus.has_keyboard_focus || retry_focus.is_password
+                        || !ui_automation::is_wechat_search_control_summary(&retry_focus)
                         || window_inspection::foreground_process_id() != Some(process_id)
                         || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
                     {
