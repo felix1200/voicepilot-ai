@@ -230,6 +230,29 @@ export default function App() {
     }
   }
 
+  function startVoiceCommandQueueWorker() {
+    if (voiceQueueRunningRef.current) return;
+    voiceQueueRunningRef.current = true;
+    void (async () => {
+      try {
+        while (voiceSessionRef.current && voiceCommandQueueRef.current.length > 0) {
+          const next = voiceCommandQueueRef.current.shift();
+          if (next && next.sessionId === voiceSessionIdRef.current) {
+            await runVoiceCommand(next.transcript, next.sessionId);
+          }
+        }
+      } finally {
+        voiceQueueRunningRef.current = false;
+        // A new voice session may have queued commands while an older, already
+        // dispatched native action was finishing. Restart the worker so those
+        // commands cannot remain stranded behind the old worker's running flag.
+        if (voiceSessionRef.current && voiceCommandQueueRef.current.length > 0) {
+          startVoiceCommandQueueWorker();
+        }
+      }
+    })();
+  }
+
   function enqueueVoiceCommand(transcript: string, sessionId = voiceSessionIdRef.current) {
     const command = transcript.trim();
     if (!command || !voiceSessionRef.current || sessionId !== voiceSessionIdRef.current) return;
@@ -240,17 +263,7 @@ export default function App() {
       return;
     }
     voiceCommandQueueRef.current.push({ transcript: command, sessionId });
-    if (voiceQueueRunningRef.current) return;
-    voiceQueueRunningRef.current = true;
-    void (async () => {
-      while (voiceSessionRef.current && voiceCommandQueueRef.current.length > 0) {
-        const next = voiceCommandQueueRef.current.shift();
-        if (next && next.sessionId === voiceSessionIdRef.current) {
-          await runVoiceCommand(next.transcript, next.sessionId);
-        }
-      }
-      voiceQueueRunningRef.current = false;
-    })();
+    startVoiceCommandQueueWorker();
   }
 
   function stopVoiceSession() {
