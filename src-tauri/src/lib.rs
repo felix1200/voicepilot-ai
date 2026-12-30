@@ -1921,6 +1921,7 @@ mod tests {
         assert!(is_browser_tab_navigation_command("切换标签"));
         assert!(!is_browser_tab_navigation_command("切换到微信"));
         assert!(!is_browser_tab_navigation_command("切换到 Excel"));
+        assert!(!is_browser_tab_navigation_command("切换到浏览器标签"));
     }
 
     #[test]
