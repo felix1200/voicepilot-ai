@@ -151,6 +151,56 @@ pub fn foreground_window_title() -> Option<String> {
     foreground_window().map(|window| window.title)
 }
 
+/// Reports the Win32 thread-level keyboard focus target for the foreground window.
+/// This is useful when Qt exposes only its top-level window through UI Automation.
+#[cfg(target_os = "windows")]
+pub fn foreground_gui_focus_diagnostic() -> String {
+    use std::mem::zeroed;
+    use winapi::shared::windef::HWND;
+    use winapi::um::winuser::{
+        GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
+        GetWindowTextW, IsChild, GUITHREADINFO,
+    };
+
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if foreground.is_null() {
+            return "Win32 键盘焦点：没有前台窗口".into();
+        }
+        let thread_id = GetWindowThreadProcessId(foreground, std::ptr::null_mut());
+        if thread_id == 0 {
+            return "Win32 键盘焦点：无法读取前台窗口线程".into();
+        }
+        let mut info: GUITHREADINFO = zeroed();
+        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        if GetGUIThreadInfo(thread_id, &mut info) == 0 || info.hwndFocus.is_null() {
+            return "Win32 键盘焦点：Windows 未返回焦点子窗口".into();
+        }
+        let focus: HWND = info.hwndFocus;
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(focus, &mut pid);
+        let mut class_buf = [0u16; 256];
+        let class_len = GetClassNameW(focus, class_buf.as_mut_ptr(), class_buf.len() as i32);
+        let class_name = if class_len > 0 {
+            String::from_utf16_lossy(&class_buf[..class_len as usize])
+        } else { String::new() };
+        let mut title_buf = [0u16; 256];
+        let title_len = GetWindowTextW(focus, title_buf.as_mut_ptr(), title_buf.len() as i32);
+        let title = if title_len > 0 {
+            String::from_utf16_lossy(&title_buf[..title_len as usize])
+        } else { String::new() };
+        let relation = if focus == foreground { "与前台窗口相同" }
+            else if IsChild(foreground, focus) != 0 { "前台窗口的子控件" }
+            else { "非前台窗口子控件" };
+        format!("Win32 键盘焦点：PID={pid}，Class="{class_name}"，Title="{title}"，{relation}")
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn foreground_gui_focus_diagnostic() -> String {
+    "Win32 键盘焦点诊断仅支持 Windows。".into()
+}
+
 /// Fail closed unless the foreground window title visibly identifies the requested
 /// contact. A one-character query is too ambiguous to use as identity evidence.
 pub fn window_title_identifies_contact(title: &str, recipient: &str) -> bool {
