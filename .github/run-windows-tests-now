@@ -2,3 +2,5 @@ Run the test-only Windows workflow for the current main commit.
 run-2026-12-30-wechat-uia-timeout-cancel
 run-2026-12-30-final-timeout-check
 run-2026-12-30-stop-start-race-guard
+
+WeChat Qt descendant focus fix test: 96dc7782567b116829b211333f4da8218c9388b0
