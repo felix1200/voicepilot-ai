@@ -1064,9 +1064,10 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 thread::sleep(Duration::from_millis(150));
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
                 let mut verified = ui_automation::verify_focused_edit_value(focus.process_id, query.to_string())?;
-                // If UIA can read the field and reports a mismatch, retry once after
-                // confirming the same editable search control still owns keyboard focus.
-                if verified.as_deref().is_some_and(|actual| actual != query) {
+                // Retry once for either a readable mismatch or an unavailable readback.
+                // Some WeChat builds keep the search edit focused but expose no ValuePattern;
+                // Ctrl+A + retype is safe and idempotent when the same field is re-confirmed.
+                if verified.as_deref() != Some(query) {
                     let retry_focus = ui_automation::focused_control_summary()?;
                     if retry_focus.process_id != focus.process_id || !retry_focus.is_enabled
                         || retry_focus.is_offscreen || !retry_focus.has_keyboard_focus
