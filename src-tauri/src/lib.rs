@@ -442,8 +442,10 @@ fn parse_wechat_contact_search(spoken: &str) -> Option<&str> {
         .find_map(|prefix| trimmed.find(prefix).map(|index| (index, *prefix)))?;
     let query = trimmed[index + prefix.len()..]
         .trim()
+        .trim_start_matches(|c: char| matches!(c, '：' | ':' | '，' | ',' | '、' | ' '))
         .trim_end_matches("联系人")
         .trim_end_matches("好友")
+        .trim_end_matches(|c: char| matches!(c, '。' | '！' | '？' | '，' | ',' | '!' | '?' | '；' | ';'))
         .trim();
     if query.is_empty() || query.chars().count() > 80
         || query.contains("然后") || query.contains("再")
@@ -999,7 +1001,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 // Reuse it instead of making a second COM/UIA focus query that can stall.
                 let focus = initial_focus;
                 let confirmed_process = window_inspection::process_name_for_id(focus.process_id);
-                if !is_wechat_process_name(&confirmed_process) || !focus.is_enabled
+                if !is_wechat_process_name(&confirmed_process) || !focus.is_enabled || focus.is_offscreen
                     || !focus.has_keyboard_focus || focus.is_password
                     || !ui_automation::is_wechat_search_control_summary(&focus)
                     || window_inspection::foreground_process_id() != Some(process_id)
@@ -1021,7 +1023,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 // Re-confirm the focused search control immediately before typing.
                 let current = ui_automation::focused_control_summary()?;
                 if current.process_id != focus.process_id
-                    || !current.is_enabled || !current.has_keyboard_focus || current.is_password
+                    || !current.is_enabled || current.is_offscreen || !current.has_keyboard_focus || current.is_password
                     || !ui_automation::is_wechat_search_control_summary(&current)
                     || window_inspection::foreground_process_id() != Some(process_id)
                     || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
@@ -1032,6 +1034,10 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 shortcut(&mut enigo, Key::A)?;
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
                 enigo.text(query).map_err(|e| format!("微信搜索框键盘输入失败：{e}"))?;
+                // Give WeChat's custom search widget a short moment to process Unicode input
+                // before asking UI Automation to read the value back.
+                thread::sleep(Duration::from_millis(150));
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
                 let verified = ui_automation::verify_focused_edit_value(focus.process_id, query.to_string())?;
                 let write_result = match verified.as_deref() {
                     Some(actual) if actual == query =>
@@ -1039,7 +1045,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     Some(_) =>
                         return Err("已尝试向微信搜索框输入，但读回内容与搜索词不一致；请检查搜索框，未继续执行。".into()),
                     None =>
-                        "已向已确认的微信搜索框发送搜索词，且输入后焦点仍在该搜索框；当前微信版本不提供文字读回接口，请直接查看屏幕确认搜索词。".to_string(),
+                        "已尝试向微信搜索框输入搜索词，但当前微信版本不提供文字读回接口，无法确认文字是否真正写入；请先查看屏幕上的搜索框再继续。".to_string(),
                 };
                 if window_inspection::foreground_process_id() != Some(process_id)
                     || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
@@ -1853,6 +1859,8 @@ mod tests {
         assert_eq!(parse_wechat_contact_search("在微信里搜索产品讨论群"), Some("产品讨论群"));
         assert_eq!(parse_wechat_contact_search("搜索微信联系人李四"), Some("李四"));
         assert_eq!(parse_wechat_contact_search("微信中搜索张三联系人"), Some("张三"));
+        assert_eq!(parse_wechat_contact_search("微信搜索：张三。"), Some("张三"));
+        assert_eq!(parse_wechat_contact_search("在微信里搜索，产品讨论群！"), Some("产品讨论群"));
         assert_eq!(parse_wechat_contact_search("微信搜索"), None);
         assert_eq!(parse_wechat_contact_search("微信搜索不要删除文件"), None);
         assert_eq!(parse_wechat_contact_search("打开微信"), None);
