@@ -273,7 +273,7 @@ fn is_browser_voice_command(lower: &str) -> bool {
 fn is_browser_tab_navigation_command(lower: &str) -> bool {
     [
         "下一个标签", "下个标签", "上一个标签", "前一个标签", "上个标签",
-        "切换标签", "浏览器标签",
+        "切换标签",
     ].iter().any(|phrase| lower.contains(phrase))
 }
 
