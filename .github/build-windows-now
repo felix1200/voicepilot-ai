@@ -1,2 +1,2 @@
-Build the Windows installer for the latest tested WeChat clipboard-empty paste fix.
-Build request: include commit 2d7ca27af0bbd6a349ff35bf7a7fe3d1ed2cc1e7. 2026-12-30.
+Build the Windows installer for the latest successfully tested WeChat clipboard preservation fix.
+Include tested commit 7a6be04bfe1c258ec73505faf2241babf022f7fb and test run 52899848670 (success). 2026-12-30.
