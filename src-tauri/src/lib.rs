@@ -846,18 +846,22 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
             expected_process_id: u32,
             cancel_epoch: u64,
         ) -> Result<String, String> {
-            // Only borrow an actually empty clipboard. If any format exists (text,
-            // image, file list, HTML, etc.), leave it untouched rather than risk
-            // destroying formats that cannot be faithfully restored.
-            match clipboard_win::raw::count_formats() {
-                Some(0) => {}
+            // Preserve an empty clipboard or a plain-text-only clipboard.
+            // If multiple formats are present (for example HTML + text, images,
+            // or file lists), refuse to borrow it because restoring only text
+            // would destroy the other formats.
+            let previous_text = match clipboard_win::raw::count_formats() {
+                Some(0) => None,
+                Some(1) => Some(clipboard_win::get_clipboard_string().map_err(|_| {
+                    "剪贴板包含非文本内容；为避免破坏图片或文件，本次没有改动剪贴板。".to_string()
+                })?),
                 Some(_) => return Err(
-                    "当前剪贴板包含已有内容；为避免覆盖文字、图片或文件，本次没有改动剪贴板。".into()
+                    "剪贴板包含多种格式（可能包括富文本、图片或文件）；为保护原内容，本次没有改动剪贴板。".into()
                 ),
                 None => return Err(
                     "无法确认当前剪贴板状态；为保护剪贴板，本次没有执行粘贴备用输入。".into()
                 ),
-            }
+            };
 
             ensure_voice_command_not_cancelled(cancel_epoch)?;
             if window_inspection::foreground_process_id() != Some(expected_process_id)
@@ -887,26 +891,35 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 Ok(())
             })();
 
-            // Restore the original empty state, but only if no other application
-            // changed the clipboard while the paste was in progress.
+            // Restore only if no other application changed the clipboard.
+            // A text-only clipboard is restored as text; an originally empty
+            // clipboard is restored to empty. Multi-format content was rejected above.
             let cleanup_result = if clipboard_win::raw::seq_num() == our_sequence {
-                clipboard_win::raw::open()
-                    .map_err(|e| format!("临时搜索文字已写入剪贴板，但无法打开剪贴板进行清理：{e}"))
-                    .and_then(|_| {
-                        let clear_result = clipboard_win::raw::empty()
-                            .map_err(|e| format!("临时搜索文字已粘贴，但清理剪贴板失败：{e}"));
-                        let close_result = clipboard_win::raw::close()
-                            .map_err(|e| format!("剪贴板清理后关闭失败：{e}"));
-                        clear_result?;
-                        close_result
-                    })
+                match previous_text.as_deref() {
+                    Some(previous) => clipboard_win::set_clipboard_string(previous)
+                        .map_err(|e| format!("搜索词已粘贴，但恢复原剪贴板文本失败：{e}")),
+                    None => clipboard_win::raw::open()
+                        .map_err(|e| format!("临时搜索文字已写入剪贴板，但无法打开剪贴板进行清理：{e}"))
+                        .and_then(|_| {
+                            let clear_result = clipboard_win::raw::empty()
+                                .map_err(|e| format!("临时搜索文字已粘贴，但清理剪贴板失败：{e}"));
+                            let close_result = clipboard_win::raw::close()
+                                .map_err(|e| format!("剪贴板清理后关闭失败：{e}"));
+                            clear_result?;
+                            close_result
+                        }),
+                }
             } else {
-                Err("粘贴期间检测到其他程序修改了剪贴板；为保护新内容，VoicePilot 未清空剪贴板。".into())
+                Err("粘贴期间检测到其他程序修改了剪贴板；为保护新内容，VoicePilot 未覆盖或清空它。".into())
             };
 
             cleanup_result?;
             paste_result?;
-            Ok("已通过临时剪贴板将搜索词粘贴到微信；原剪贴板为空，操作后已恢复为空。".into())
+            Ok(if previous_text.is_some() {
+                "已通过临时剪贴板将搜索词粘贴到微信，并恢复原剪贴板文本。".into()
+            } else {
+                "已通过临时剪贴板将搜索词粘贴到微信；原剪贴板为空，操作后已恢复为空。".into()
+            })
         }
 
         // Everyday editing shortcuts operate only on the current foreground app.
