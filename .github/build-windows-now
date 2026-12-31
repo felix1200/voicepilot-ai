@@ -1,2 +1,2 @@
-Build the Windows installer for the latest tested Qt-only WeChat search focus and guarded clipboard paste fix.
-Build request: include commit c6d14d6371230370ee7a9cd4d7fa63ac48685be8. 2026-12-30.
+Build the Windows installer for the latest tested WeChat clipboard-empty paste fix.
+Build request: include commit 2d7ca27af0bbd6a349ff35bf7a7fe3d1ed2cc1e7. 2026-12-30.
