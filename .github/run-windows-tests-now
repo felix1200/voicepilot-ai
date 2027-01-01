@@ -3,3 +3,5 @@ Run Windows Rust tests for Qt WeChat search and composer focus fallbacks.
 Run after current-chat pointer fallback fix.
 
 Run after exact WeChat search result activation and chat composer focus helpers.
+
+Run after the Qt-specific verified composer focus fallback.
