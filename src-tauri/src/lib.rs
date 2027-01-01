@@ -2434,6 +2434,7 @@ mod tests {
         assert_eq!(parse_wechat_contact_switch("切换到微信"), None);
         assert_eq!(parse_wechat_contact_switch("切换到Word"), None);
         assert_eq!(parse_wechat_contact_switch("切换到Chrome"), None);
+        assert_eq!(parse_wechat_contact_switch("切换到上一个标签"), None);
         assert!(!is_browser_voice_command("搜索微信联系人张三"));
         assert!(is_browser_voice_command("搜索微信使用教程"));
     }
