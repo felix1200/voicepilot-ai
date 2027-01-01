@@ -1438,8 +1438,10 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                         }
                         let focused = ui_automation::inspect_focused_control()?.focused;
                         let focused_process = window_inspection::process_name_for_id(focused.process_id);
-                        let standard_chat_edit = is_supported_text_control_type(&focused.control_type)
-                            && !ui_automation::is_wechat_search_control_summary(&focused);
+                        let standard_chat_edit = ui_automation::is_wechat_chat_composer_control_summary(&focused)
+                            || (is_supported_text_control_type(&focused.control_type)
+                                && !ui_automation::is_wechat_search_control_summary(&focused)
+                                && window_inspection::foreground_gui_caret_is_in_chat_composer(process_id));
                         // Some Qt WeChat releases expose only the focused top-level
                         // window to UIA. For an explicit "发消息" command, accept that
                         // narrow root identity only when Win32 independently confirms
@@ -1543,8 +1545,9 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                         if !window_inspection::foreground_gui_caret_is_in_chat_composer(wechat_process_id) {
                             return Err("已打开联系人聊天窗口，但 Windows 未确认输入光标位于底部聊天消息框；请点击消息输入框后重试。".into());
                         }
-                    } else if ui_automation::is_wechat_search_control_summary(&focused) {
-                        return Err("当前焦点仍在微信搜索框，不是聊天消息输入框；本次没有输入消息。".into());
+                    } else if !ui_automation::is_wechat_chat_composer_control_summary(&focused)
+                        && !window_inspection::foreground_gui_caret_is_in_chat_composer(wechat_process_id) {
+                        return Err("当前焦点无法确认是微信聊天消息输入框；本次没有输入消息。请点击底部消息输入框后重试。".into());
                     }
                     Ok(())
                 };
