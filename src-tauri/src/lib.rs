@@ -2113,6 +2113,17 @@ mod tests {
     }
 
     #[test]
+    fn clipboard_accepts_windows_plain_text_alias_formats_but_rejects_rich_content() {
+        assert!(clipboard_formats_are_text_only(&[13]));
+        assert!(clipboard_formats_are_text_only(&[1, 13, 16]));
+        assert!(clipboard_formats_are_text_only(&[7, 13]));
+        assert!(!clipboard_formats_are_text_only(&[]));
+        assert!(!clipboard_formats_are_text_only(&[13, 49321])); // registered HTML/RTF-like format
+        assert!(!clipboard_formats_are_text_only(&[13, 8])); // bitmap/DIB
+        assert!(!clipboard_formats_are_text_only(&[13, 15])); // file drop
+    }
+
+    #[test]
     fn excel_row_parser_preserves_empty_columns_without_shifting_values() {
         assert_eq!(
             parse_excel_row_values("日期，项目，，备注").unwrap(),
