@@ -229,6 +229,62 @@ pub fn foreground_gui_focus_matches_process(_expected_process_id: u32) -> bool {
     false
 }
 
+/// Confirm that Windows reports a real text caret in the lower portion of the
+/// foreground window. WeChat's Qt UIA provider may expose only its root window;
+/// the caret location helps distinguish the bottom chat composer from the top
+/// contact-search field before VoicePilot types a message.
+#[cfg(target_os = "windows")]
+pub fn foreground_gui_caret_is_in_chat_composer(expected_process_id: u32) -> bool {
+    use std::mem::zeroed;
+    use winapi::shared::windef::POINT;
+    use winapi::um::winuser::{
+        ClientToScreen, GetForegroundWindow, GetGUIThreadInfo, GetWindowRect,
+        GetWindowThreadProcessId, IsChild, GUITHREADINFO,
+    };
+
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if foreground.is_null() { return false; }
+        let thread_id = GetWindowThreadProcessId(foreground, std::ptr::null_mut());
+        if thread_id == 0 { return false; }
+        let mut info: GUITHREADINFO = zeroed();
+        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        if GetGUIThreadInfo(thread_id, &mut info) == 0
+            || info.hwndFocus.is_null() || info.hwndCaret.is_null() {
+            return false;
+        }
+        let belongs_to_foreground = |hwnd| hwnd == foreground || IsChild(foreground, hwnd) != 0;
+        let mut focus_pid = 0u32;
+        let mut caret_pid = 0u32;
+        GetWindowThreadProcessId(info.hwndFocus, &mut focus_pid);
+        GetWindowThreadProcessId(info.hwndCaret, &mut caret_pid);
+        if focus_pid != expected_process_id || caret_pid != expected_process_id
+            || !belongs_to_foreground(info.hwndFocus)
+            || !belongs_to_foreground(info.hwndCaret) {
+            return false;
+        }
+
+        let mut window_rect = zeroed();
+        if GetWindowRect(foreground, &mut window_rect) == 0 {
+            return false;
+        }
+        let height = window_rect.bottom - window_rect.top;
+        if height <= 0 { return false; }
+
+        let mut caret_point = POINT { x: info.rcCaret.left, y: info.rcCaret.top };
+        if ClientToScreen(info.hwndCaret, &mut caret_point) == 0 {
+            return false;
+        }
+        let relative_y = caret_point.y - window_rect.top;
+        relative_y >= (height * 55 / 100) && relative_y <= height
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn foreground_gui_caret_is_in_chat_composer(_expected_process_id: u32) -> bool {
+    false
+}
+
 /// Fail closed unless the foreground window title visibly identifies the requested
 /// contact. A one-character query is too ambiguous to use as identity evidence.
 pub fn window_title_identifies_contact(title: &str, recipient: &str) -> bool {
