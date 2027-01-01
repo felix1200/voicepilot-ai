@@ -23,6 +23,38 @@ fn voice_command_epoch_matches(start_epoch: u64, current_epoch: u64) -> bool {
     start_epoch == current_epoch
 }
 
+#[cfg(target_os = "windows")]
+fn send_unicode_text(text: &str) -> Result<(), String> {
+    use winapi::shared::minwindef::UINT;
+    use winapi::um::winuser::{
+        SendInput, INPUT, INPUT_KEYBOARD, INPUT_u, KEYBDINPUT,
+        KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
+    };
+
+    // Send UTF-16 keystrokes directly through Windows input injection.
+    // This bypasses the system clipboard entirely, including rich-text formats.
+    for unit in text.encode_utf16() {
+        let mut inputs: [INPUT; 2] = unsafe { std::mem::zeroed() };
+        for (index, flags) in [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP].iter().enumerate() {
+            inputs[index].type_ = INPUT_KEYBOARD;
+            inputs[index].u = INPUT_u {
+                ki: KEYBDINPUT {
+                    wVk: 0,
+                    wScan: unit,
+                    dwFlags: *flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            };
+        }
+        let sent = unsafe { SendInput(2, inputs.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32) };
+        if sent != 2 as UINT {
+            return Err(format!("Windows Unicode 输入失败（已发送 {sent}/2 个按键事件）。"));
+        }
+    }
+    Ok(())
+}
+
 fn clipboard_formats_are_text_only(formats: &[u32]) -> bool {
     // Windows may expose several interchangeable representations of the same
     // plain-text clipboard item. These are safe to snapshot/restore as text.
@@ -846,107 +878,6 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
             Ok(())
         }
 
-        #[cfg(target_os = "windows")]
-        fn paste_text_preserving_clipboard(
-            enigo: &mut Enigo,
-            text: &str,
-            expected_process_id: u32,
-            cancel_epoch: u64,
-        ) -> Result<String, String> {
-            // Enumerate formats instead of rejecting by count: Windows commonly
-            // exposes CF_UNICODETEXT together with CF_TEXT/CF_LOCALE for one
-            // ordinary text item. Preserve those as text; reject any rich/media/file
-            // format because a text-only restore would lose the original payload.
-            let formats = {
-                use winapi::um::winuser::{CloseClipboard, EnumClipboardFormats, OpenClipboard};
-                if unsafe { OpenClipboard(std::ptr::null_mut()) } == 0 {
-                    return Err("无法读取剪贴板格式；为保护原内容，本次没有执行粘贴备用输入。".into());
-                }
-                let mut formats = Vec::new();
-                let mut current = 0u32;
-                loop {
-                    current = unsafe { EnumClipboardFormats(current) };
-                    if current == 0 { break; }
-                    formats.push(current);
-                }
-                unsafe { CloseClipboard(); }
-                formats
-            };
-            let previous_text = if formats.is_empty() {
-                if clipboard_win::raw::count_formats() == Some(0) {
-                    None
-                } else {
-                    return Err("无法完整枚举剪贴板格式；为保护原内容，本次没有执行粘贴备用输入。".into());
-                }
-            } else if clipboard_formats_are_text_only(&formats) {
-                Some(clipboard_win::get_clipboard_string().map_err(|_| {
-                    "剪贴板是文本格式，但无法读取原文本；为保护原内容，本次没有改动剪贴板。".to_string()
-                })?)
-            } else {
-                return Err(
-                    "剪贴板包含图片、文件、富文本或其他非纯文本格式；为保护原内容，本次没有改动剪贴板。".into()
-                );
-            };
-
-            ensure_voice_command_not_cancelled(cancel_epoch)?;
-            if window_inspection::foreground_process_id() != Some(expected_process_id)
-                || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
-                || !window_inspection::foreground_gui_focus_matches_process(expected_process_id) {
-                return Err("准备粘贴前微信输入焦点已变化；没有向其他窗口粘贴。".to_string());
-            }
-
-            clipboard_win::set_clipboard_string(text)
-                .map_err(|e| format!("无法准备微信搜索文字的临时剪贴板内容：{e}"))?;
-            let our_sequence = clipboard_win::raw::seq_num();
-
-            let paste_result = (|| {
-                ensure_voice_command_not_cancelled(cancel_epoch)?;
-                if window_inspection::foreground_process_id() != Some(expected_process_id)
-                    || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
-                    || !window_inspection::foreground_gui_focus_matches_process(expected_process_id) {
-                    return Err("粘贴前微信输入焦点已变化；没有向其他窗口粘贴。".to_string());
-                }
-                shortcut(enigo, Key::V)?;
-                thread::sleep(Duration::from_millis(220));
-                ensure_voice_command_not_cancelled(cancel_epoch)?;
-                if window_inspection::foreground_process_id() != Some(expected_process_id)
-                    || !window_inspection::foreground_gui_focus_matches_process(expected_process_id) {
-                    return Err("粘贴后微信焦点发生变化；请检查当前窗口。".to_string());
-                }
-                Ok(())
-            })();
-
-            // Restore only if no other application changed the clipboard.
-            // A text-only clipboard is restored as text; an originally empty
-            // clipboard is restored to empty. Multi-format content was rejected above.
-            let cleanup_result = if clipboard_win::raw::seq_num() == our_sequence {
-                match previous_text.as_deref() {
-                    Some(previous) => clipboard_win::set_clipboard_string(previous)
-                        .map_err(|e| format!("搜索词已粘贴，但恢复原剪贴板文本失败：{e}")),
-                    None => clipboard_win::raw::open()
-                        .map_err(|e| format!("临时搜索文字已写入剪贴板，但无法打开剪贴板进行清理：{e}"))
-                        .and_then(|_| {
-                            let clear_result = clipboard_win::raw::empty()
-                                .map_err(|e| format!("临时搜索文字已粘贴，但清理剪贴板失败：{e}"));
-                            let close_result = clipboard_win::raw::close()
-                                .map_err(|e| format!("剪贴板清理后关闭失败：{e}"));
-                            clear_result?;
-                            close_result
-                        }),
-                }
-            } else {
-                Err("粘贴期间检测到其他程序修改了剪贴板；为保护新内容，VoicePilot 未覆盖或清空它。".into())
-            };
-
-            cleanup_result?;
-            paste_result?;
-            Ok(if previous_text.is_some() {
-                "已通过临时剪贴板将搜索词粘贴到微信，并恢复原剪贴板文本。".into()
-            } else {
-                "已通过临时剪贴板将搜索词粘贴到微信；原剪贴板为空，操作后已恢复为空。".into()
-            })
-        }
-
         // Everyday editing shortcuts operate only on the current foreground app.
         let common_shortcut = if lower == "全选" || lower.contains("全部选中") {
             Some((Key::A, "已全选当前内容。"))
@@ -1243,20 +1174,20 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 }
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
                 if qt_search_context {
-                    // UIA exposes only the Qt root in this build. After Ctrl+F
-                    // was sent by this command, keep the same root/process focus,
-                    // select the search text, then paste Unicode through clipboard.
+                    // UIA exposes only the Qt root in this build. Send UTF-16
+                    // keyboard events directly; do not read, overwrite, or clear clipboard.
                     shortcut(&mut enigo, Key::A)?;
                     thread::sleep(Duration::from_millis(100));
                     ensure_voice_command_not_cancelled(cancel_epoch)?;
-                    let before_paste = ui_automation::focused_control_summary()?;
-                    if !ui_automation::is_wechat_qt_search_context(&before_paste)
-                        || !ui_automation::is_same_control_identity(&before_paste, &focus)
+                    let before_type = ui_automation::focused_control_summary()?;
+                    if !ui_automation::is_wechat_qt_search_context(&before_type)
+                        || !ui_automation::is_same_control_identity(&before_type, &focus)
                         || window_inspection::foreground_process_id() != Some(process_id)
                         || !window_inspection::foreground_gui_focus_matches_process(process_id) {
-                        return Err("微信搜索焦点在粘贴前发生变化；为避免输入到其他位置，本次操作已取消。".into());
+                        return Err("微信搜索焦点在输入前发生变化；为避免输入到其他位置，本次操作已取消。".into());
                     }
-                    let paste = paste_text_preserving_clipboard(&mut enigo, query, process_id, cancel_epoch)?;
+                    send_unicode_text(query)?;
+                    thread::sleep(Duration::from_millis(180));
                     ensure_voice_command_not_cancelled(cancel_epoch)?;
                     if window_inspection::foreground_process_id() != Some(process_id)
                         || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
@@ -1272,14 +1203,14 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     }
                     return Ok(format!(
                         "{} 已向微信发送回车以执行搜索。由于此微信版本只向 UI Automation 暴露 Qt 主窗口，无法读取搜索结果，请确认屏幕显示正确联系人。",
-                        paste
+                        "搜索词已通过 Windows Unicode 键盘事件发送。".to_string()
                     ));
                 }
                 shortcut(&mut enigo, Key::A)?;
                 // Let the search widget process Select All before injecting Unicode text.
                 thread::sleep(Duration::from_millis(80));
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
-                enigo.text(query).map_err(|e| format!("微信搜索框键盘输入失败：{e}"))?;
+                send_unicode_text(query).map_err(|e| format!("微信搜索框键盘输入失败：{e}"))?;
                 // Give WeChat's custom search widget a short moment to process Unicode input
                 // before asking UI Automation to read the value back.
                 thread::sleep(Duration::from_millis(150));
@@ -1303,27 +1234,14 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     shortcut(&mut enigo, Key::A)?;
                     thread::sleep(Duration::from_millis(80));
                     ensure_voice_command_not_cancelled(cancel_epoch)?;
-                    enigo.text(query).map_err(|e| format!("微信搜索框重试输入失败：{e}"))?;
+                    send_unicode_text(query).map_err(|e| format!("微信搜索框重试输入失败：{e}"))?;
                     thread::sleep(Duration::from_millis(180));
                     ensure_voice_command_not_cancelled(cancel_epoch)?;
                     verified = ui_automation::verify_focused_edit_value(focus.clone())?;
                 }
                 let mut fallback_result = None;
                 let mut fallback_error = None;
-                let mut clipboard_paste_result = None;
                 if verified.as_deref() != Some(query) {
-                    // Some Qt input widgets ignore Enigo Unicode injection.
-                    // Paste only after the exact search control was identified
-                    // and re-confirmed above; restore the prior text clipboard.
-                    match paste_text_preserving_clipboard(&mut enigo, query, process_id, cancel_epoch) {
-                        Ok(message) => {
-                            clipboard_paste_result = Some(message);
-                            verified = ui_automation::verify_focused_edit_value(focus.clone())?;
-                        }
-                        Err(error) => fallback_error = Some(error),
-                    }
-                }
-                if verified.as_deref() != Some(query) && clipboard_paste_result.is_none() {
                     match ui_automation::set_wechat_search_value(focus.clone(), query.to_string(), cancel_epoch) {
                         Ok(message) => {
                             fallback_result = Some(message);
@@ -1333,16 +1251,12 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     }
                 }
                 let write_result = match verified.as_deref() {
-                    Some(actual) if actual == query => fallback_result.or(clipboard_paste_result).unwrap_or_else(||
-                        "已通过键盘输入微信搜索词，并精确读回核验。".to_string()),
+                    Some(actual) if actual == query => fallback_result.unwrap_or_else(||
+                        "已通过 Windows Unicode 键盘事件输入微信搜索词，并精确读回核验。".to_string()),
                     Some(_) =>
                         return Err("已尝试向微信搜索框输入，但读回内容与搜索词不一致；请检查搜索框，未继续执行。".into()),
-                    None if clipboard_paste_result.is_some() => format!(
-                        "{} UI Automation 无法读回搜索框文字，请确认屏幕上确实出现了搜索词；未自动打开联系人。",
-                        clipboard_paste_result.unwrap()
-                    ),
                     None => return Err(fallback_error.unwrap_or_else(||
-                        "键盘输入未能确认，剪贴板粘贴和 UI Automation 备用写入也不可用；请检查微信搜索框。".into())),
+                        "Windows Unicode 键盘输入未能确认，UI Automation 备用写入也不可用；请检查微信搜索框。".into())),
                 };
                 if window_inspection::foreground_process_id() != Some(process_id)
                     || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
