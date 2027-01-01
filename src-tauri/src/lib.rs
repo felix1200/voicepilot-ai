@@ -654,7 +654,41 @@ fn complete_wechat_contact_search(process_id: u32, query: &str) -> Result<String
     let open_result = if opened_by_search {
         "微信搜索回车后已进入目标联系人窗口。".to_string()
     } else {
-        let result = ui_automation::open_unique_wechat_contact_result(process_id, query.to_string())?;
+        let result = match ui_automation::open_unique_wechat_contact_result(process_id, query.to_string()) {
+            Ok(result) => result,
+            Err(uia_error) if uia_error.contains("没有找到符合名称的控件")
+                || uia_error.contains("没有找到") => {
+                // WeChat's Qt search-results list is absent from this build's UIA
+                // tree. After the search has already been submitted, use the
+                // app's own keyboard navigation to select the first result.
+                // This is deliberately limited to the "no accessible result"
+                // case; ambiguous UIA matches remain a hard stop.
+                if window_inspection::foreground_process_id() != Some(process_id)
+                    || !window_inspection::foreground_gui_focus_matches_process(process_id) {
+                    return Err(format!("微信没有通过 UI Automation 暴露联系人搜索结果（{uia_error}），且当前键盘焦点不再属于微信；未尝试键盘导航。"));
+                }
+                use enigo::{Enigo, Key, Keyboard, Settings, Direction};
+                let mut keyboard = Enigo::new(&Settings::default())
+                    .map_err(|error| format!("微信搜索结果不可访问，且无法初始化键盘导航：{error}"))?;
+                keyboard.key(Key::Down, Direction::Click)
+                    .map_err(|error| format!("无法将微信搜索结果焦点移至第一条：{error}"))?;
+                thread::sleep(Duration::from_millis(180));
+                if window_inspection::foreground_process_id() != Some(process_id)
+                    || !window_inspection::foreground_gui_focus_matches_process(process_id) {
+                    return Err("微信搜索结果键盘焦点发生变化，未打开联系人。".into());
+                }
+                keyboard.key(Key::Return, Direction::Click)
+                    .map_err(|error| format!("已选择微信搜索结果，但打开联系人失败：{error}"))?;
+                thread::sleep(Duration::from_millis(550));
+                let title = window_inspection::foreground_window_title().unwrap_or_default();
+                if window_inspection::foreground_process_id() != Some(process_id)
+                    || !window_inspection::window_title_identifies_contact(&title, query) {
+                    return Err(format!("微信搜索结果没有通过 UI Automation 暴露；已尝试键盘打开第一条结果，但窗口标题“{title}”无法确认是“{query}”，因此没有继续输入。"));
+                }
+                "微信未暴露可访问的搜索结果控件；已通过键盘导航打开结果，并根据聊天窗口标题核验联系人名称。".to_string()
+            }
+            Err(error) => return Err(error),
+        };
         thread::sleep(Duration::from_millis(500));
         if window_inspection::foreground_process_id() != Some(process_id)
             || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name) {
@@ -662,7 +696,7 @@ fn complete_wechat_contact_search(process_id: u32, query: &str) -> Result<String
         }
         let title = window_inspection::foreground_window_title().unwrap_or_default();
         if !window_inspection::window_title_identifies_contact(&title, query) {
-            return Err(format!("已调用联系人“{query}”的唯一搜索结果，但当前微信窗口标题“{title}”无法确认联系人身份；没有继续输入。"));
+            return Err(format!("已调用联系人“{query}”的搜索结果，但当前微信窗口标题“{title}”无法确认联系人身份；没有继续输入。"));
         }
         opened_by_search = true;
         result
