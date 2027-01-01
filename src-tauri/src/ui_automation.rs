@@ -43,11 +43,15 @@ pub fn is_wechat_search_control_summary(summary: &ControlSummary) -> bool {
 /// search child, through UI Automation. This is accepted only as a *search
 /// context* after this command has explicitly sent Ctrl+F while WeChat is
 /// foregrounded; it is never treated as a generally editable control.
-pub fn is_wechat_qt_search_context(summary: &ControlSummary) -> bool {
+pub fn is_wechat_qt_root_window(summary: &ControlSummary) -> bool {
     summary.name == "微信"
         && summary.control_type.to_ascii_lowercase().contains("窗口")
         && summary.class_name == "Qt51514QWindowIcon"
         && summary.process_id > 0
+}
+
+pub fn is_wechat_qt_search_context(summary: &ControlSummary) -> bool {
+    is_wechat_qt_root_window(summary)
         && summary.is_enabled
         && !summary.is_offscreen
         && summary.has_keyboard_focus
