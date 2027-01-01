@@ -468,6 +468,28 @@ fn is_wechat_followup_prompt(lower: &str) -> bool {
         .iter().any(|phrase| trim_voice_trailing_punctuation(lower).trim() == *phrase)
 }
 
+fn parse_wechat_named_recipient(spoken: &str) -> Option<&str> {
+    let message_start = ["发送消息", "发一条消息", "发消息"]
+        .iter()
+        .filter_map(|marker| spoken.find(marker))
+        .min()?;
+    let before_message = &spoken[..message_start];
+    let give_index = before_message.rfind("给")?;
+    let name = before_message[give_index + "给".len()..]
+        .trim()
+        .trim_start_matches("微信")
+        .trim_start_matches("联系人")
+        .trim_start_matches("好友")
+        .trim();
+    if name.is_empty() || name.chars().count() > 40
+        || ["我", "你", "他", "她", "它", "对方", "当前联系人", "这个人", "大家", "我们", "你们"]
+            .contains(&name) {
+        None
+    } else {
+        Some(name)
+    }
+}
+
 fn parse_wechat_contact_switch(spoken: &str) -> Option<&str> {
     const PREFIXES: [&str; 4] = ["微信切换到", "切换到微信联系人", "切换到联系人", "切换到好友"];
     let trimmed = spoken.trim();
@@ -1161,6 +1183,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
         if lower.contains("微信") || lower.contains("wechat")
             || (wechat_is_foreground && (is_wechat_message_intent(&lower)
                 || is_wechat_send_current_draft_command(&lower)
+                || is_wechat_read_message_command(&lower)
                 || parse_wechat_contact_switch(spoken).is_some())) {
             let wechat_is_foreground = window_inspection::foreground_process_name()
                 .as_deref().is_some_and(is_wechat_process_name);
@@ -1376,13 +1399,9 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
 
             // A named recipient must never be mistaken for the already-open chat.
             // Search and open that contact first; only then use the current-chat composer.
-            if recipient.is_empty() && spoken.starts_with("给") {
-                if let Some(marker_index) = spoken.find("发消息").or_else(|| spoken.find("发送消息")) {
-                    let name = spoken["给".len()..marker_index].trim()
-                        .trim_end_matches("联系人").trim_end_matches("好友").trim();
-                    if !name.is_empty() && !["我", "他", "她", "对方", "当前联系人"].contains(&name) {
-                        return Err(format!("这条指令指定了联系人“{name}”。为避免发错人，请先说“微信搜索{name}”，在搜索结果中打开正确聊天，再说“发消息：内容”。"));
-                    }
+            if recipient.is_empty() {
+                if let Some(name) = parse_wechat_named_recipient(spoken) {
+                    return Err(format!("这条指令指定了联系人“{name}”。为避免发错人，请先说“微信搜索{name}”，在搜索结果中打开正确聊天，再说“发消息：内容”。"));
                 }
             }
 
@@ -2332,6 +2351,11 @@ mod tests {
         assert_eq!(parse_wechat_current_chat_message("对方回复了什么"), None);
         assert!(is_wechat_followup_prompt("继续对话。"));
         assert!(is_wechat_followup_prompt("发消息"));
+        assert_eq!(parse_wechat_named_recipient("给张三发消息：你好"), Some("张三"));
+        assert_eq!(parse_wechat_named_recipient("请给李四发消息：收到"), Some("李四"));
+        assert_eq!(parse_wechat_named_recipient("我给王五发消息：我到了"), Some("王五"));
+        assert_eq!(parse_wechat_named_recipient("给他发消息：我到了"), None);
+        assert_eq!(parse_wechat_named_recipient("回复：我到了"), None);
     }
 
     #[test]
