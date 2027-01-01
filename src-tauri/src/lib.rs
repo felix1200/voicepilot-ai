@@ -469,9 +469,10 @@ fn is_wechat_followup_prompt(lower: &str) -> bool {
 }
 
 fn is_wechat_contact_change_prompt(lower: &str) -> bool {
+    let normalized = trim_voice_trailing_punctuation(lower).trim();
     ["换人", "换个人", "换一个人", "换个联系人", "换一个联系人", "换个好友", "换一个好友"]
-        .iter().any(|phrase| trim_voice_trailing_punctuation(lower).trim() == *phrase
-            || trim_voice_trailing_punctuation(lower).trim().starts_with(&format!("{phrase}继续")))
+        .iter().any(|phrase| normalized == *phrase
+            || normalized.strip_prefix(*phrase).is_some_and(|rest| rest.starts_with("继续")))
 }
 
 fn parse_wechat_named_recipient(spoken: &str) -> Option<&str> {
