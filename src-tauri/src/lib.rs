@@ -642,6 +642,44 @@ fn spoken_safe_button_click_query(spoken: &str) -> Option<&str> {
     Some(query)
 }
 
+fn complete_wechat_contact_search(process_id: u32, query: &str) -> Result<String, String> {
+    use std::{thread, time::Duration};
+    if window_inspection::foreground_process_id() != Some(process_id)
+        || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name) {
+        return Err("微信活动窗口已变化，未继续打开联系人。".into());
+    }
+    thread::sleep(Duration::from_millis(650));
+    let mut opened_by_search = window_inspection::foreground_window_title()
+        .is_some_and(|title| window_inspection::window_title_identifies_contact(&title, query));
+    let open_result = if opened_by_search {
+        "微信搜索回车后已进入目标联系人窗口。".to_string()
+    } else {
+        let result = ui_automation::open_unique_wechat_contact_result(process_id, query.to_string())?;
+        thread::sleep(Duration::from_millis(500));
+        if window_inspection::foreground_process_id() != Some(process_id)
+            || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name) {
+            return Err("打开搜索结果后微信不再是前台窗口；没有继续定位消息输入框。".into());
+        }
+        let title = window_inspection::foreground_window_title().unwrap_or_default();
+        if !window_inspection::window_title_identifies_contact(&title, query) {
+            return Err(format!("已调用联系人“{query}”的唯一搜索结果，但当前微信窗口标题“{title}”无法确认联系人身份；没有继续输入。"));
+        }
+        opened_by_search = true;
+        result
+    };
+    if !opened_by_search {
+        return Err("无法确认已进入目标联系人聊天窗口。".into());
+    }
+    let focus_result = ui_automation::focus_unique_wechat_chat_composer(process_id)
+        .map_err(|error| format!("已进入联系人聊天窗口，但未能自动将光标定位到消息输入框：{error}"))?;
+    let title = window_inspection::foreground_window_title().unwrap_or_default();
+    if window_inspection::foreground_process_id() != Some(process_id)
+        || !window_inspection::window_title_identifies_contact(&title, query) {
+        return Err("消息输入框聚焦后，无法再次确认当前聊天仍是目标联系人；请检查微信窗口。".into());
+    }
+    Ok(format!("{open_result} {focus_result} 现在可以直接说“回复：消息内容”。"))
+}
+
 fn is_wechat_process_name(name: &str) -> bool {
     matches!(name.to_ascii_lowercase().as_str(),
         "wechat.exe" | "weixin.exe" | "wechatappex.exe" | "wechatapp.exe")
@@ -1331,10 +1369,8 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     if window_inspection::foreground_process_id() != Some(process_id) {
                         return Err("已提交微信搜索，但提交后活动窗口发生变化；请检查当前窗口。".into());
                     }
-                    return Ok(format!(
-                        "{} 已向微信发送回车执行搜索。此版本无法通过 UI Automation 读取搜索结果；请在微信中确认并点击正确联系人，进入聊天窗口后再说“回复：消息内容”或“发消息：消息内容”。",
-                        "搜索词已通过 Windows Unicode 键盘事件发送。".to_string()
-                    ));
+                    let completed = complete_wechat_contact_search(process_id, &query)?;
+                    return Ok(format!("搜索词已通过 Windows Unicode 键盘事件发送。已向微信发送回车执行搜索。{completed}"));
                 }
                 shortcut(&mut enigo, Key::A)?;
                 // Let the search widget process Select All before injecting Unicode text.
@@ -1401,7 +1437,8 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 if window_inspection::foreground_process_id() != Some(process_id) {
                     return Err("已提交微信搜索，但提交后活动窗口发生变化；请检查当前窗口。".into());
                 }
-                return Ok(format!("{write_result} 已发送回车执行微信搜索，请确认显示的联系人是否正确。"));
+                let completed = complete_wechat_contact_search(process_id, &query)?;
+                return Ok(format!("{write_result} 已发送回车执行微信搜索。{completed}"));
             }
             let recipient = ["给微信", "微信给", "给联系人", "发给"]
                 .iter().find_map(|marker| spoken.find(marker).map(|i| {
