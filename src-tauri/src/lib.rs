@@ -503,7 +503,9 @@ fn parse_wechat_contact_switch(spoken: &str) -> Option<&str> {
         .trim_matches(|c: char| matches!(c, '。' | '！' | '？' | '，' | ',' | '!' | '?'));
     let lower_query = query.to_lowercase();
     if query.is_empty() || query.chars().count() > 80
-        || ["微信", "wechat", "浏览器", "chrome", "edge", "excel", "记事本", "计算器"]
+        || ["微信", "wechat", "浏览器", "browser", "chrome", "谷歌浏览器",
+            "edge", "excel", "word", "powerpoint", "outlook", "notepad",
+            "记事本", "计算器", "画图", "文件资源管理器"]
             .contains(&lower_query.as_str()) {
         None
     } else {
@@ -2381,6 +2383,8 @@ mod tests {
         assert_eq!(parse_wechat_contact_switch("切换到好友产品讨论群"), Some("产品讨论群"));
         assert_eq!(parse_wechat_contact_switch("切换到张三的聊天"), Some("张三"));
         assert_eq!(parse_wechat_contact_switch("切换到微信"), None);
+        assert_eq!(parse_wechat_contact_switch("切换到Word"), None);
+        assert_eq!(parse_wechat_contact_switch("切换到Chrome"), None);
         assert!(!is_browser_voice_command("搜索微信联系人张三"));
         assert!(is_browser_voice_command("搜索微信使用教程"));
     }
