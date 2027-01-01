@@ -2509,6 +2509,8 @@ mod tests {
         assert!(!contains_multiple_app_groups("打开浏览器搜索微信使用教程"));
         assert!(!contains_multiple_app_groups("在微信里搜索张三并发给他"));
         assert!(!contains_multiple_app_groups("打开 Excel，录入今天的金额"));
+        assert!(!contains_multiple_app_groups("微信发消息：我在浏览器上看到了 Excel 的数据"));
+        assert!(contains_multiple_app_groups("浏览器搜索商品然后微信发消息：商品价格是 20"));
     }
 
     #[test]
