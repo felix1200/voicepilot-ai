@@ -37,15 +37,21 @@ fn send_unicode_text(text: &str) -> Result<(), String> {
         let mut inputs: [INPUT; 2] = unsafe { std::mem::zeroed() };
         for (index, flags) in [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP].iter().enumerate() {
             inputs[index].type_ = INPUT_KEYBOARD;
-            inputs[index].u = INPUT_u {
-                ki: KEYBDINPUT {
-                    wVk: 0,
-                    wScan: unit,
-                    dwFlags: *flags,
-                    time: 0,
-                    dwExtraInfo: 0,
-                },
-            };
+            // winapi represents INPUT_u as an opaque tuple union. Initialize
+            // its storage, then write the active KEYBDINPUT member into it.
+            inputs[index].u = INPUT_u([0; 4]);
+            unsafe {
+                std::ptr::write(
+                    (&mut inputs[index].u as *mut INPUT_u).cast::<KEYBDINPUT>(),
+                    KEYBDINPUT {
+                        wVk: 0,
+                        wScan: unit,
+                        dwFlags: *flags,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                );
+            }
         }
         let sent = unsafe { SendInput(2, inputs.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32) };
         if sent != 2 as UINT {
