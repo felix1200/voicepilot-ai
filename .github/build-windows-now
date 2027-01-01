@@ -1,4 +1,4 @@
-Build the Windows installer after the full WeChat conversation-flow audit.
-Include latest main commit 36f9c7215670f5fceb1ca96a35611aa352198a67 and the preceding WeChat routing, Unicode input, Qt caret validation, accessible reply reading, and frontend native-routing fixes.
-Run the existing frontend build and Rust safety tests before packaging.
-2026-12-31 full WeChat workflow audit build.
+Build the Windows installer after the completed WeChat conversation-flow audit and latest focus-safety refinements.
+Include latest main commit fdc893e56fec21fe85081e2f7f48781afd7791f6 plus the preceding WeChat search-vs-chat caret validation, chat-composer identity checks, reply-reading fallback, contact-switch routing, message-body routing isolation, and frontend native WeChat routing.
+Run frontend build and all Rust tests before packaging.
+2026-12-31 final audited WeChat flow build.
