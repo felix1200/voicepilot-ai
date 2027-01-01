@@ -299,6 +299,38 @@ pub fn foreground_gui_caret_is_in_search_field(expected_process_id: u32) -> bool
 pub fn foreground_gui_caret_is_in_chat_composer(_expected_process_id: u32) -> bool {
     false
 }
+#[cfg(target_os = "windows")]
+pub fn foreground_mouse_cursor_is_in_chat_composer(expected_process_id: u32) -> bool {
+    use winapi::shared::windef::POINT;
+    use winapi::um::winuser::{GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId};
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if foreground.is_null() { return false; }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(foreground, &mut pid);
+        if pid != expected_process_id { return false; }
+        let mut rect = std::mem::zeroed();
+        if GetWindowRect(foreground, &mut rect) == 0 { return false; }
+        let mut point = POINT { x: 0, y: 0 };
+        if GetCursorPos(&mut point) == 0 { return false; }
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        if width <= 0 || height <= 0 { return false; }
+        let x = point.x - rect.left;
+        let y = point.y - rect.top;
+        // WeChat's conversation composer occupies the lower-right portion of
+        // the main window. Require the user pointer to remain there when Qt
+        // does not expose a native caret HWND through GUITHREADINFO.
+        x * 100 >= width * 45 && y * 100 >= height * 55
+            && x <= width && y <= height
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn foreground_mouse_cursor_is_in_chat_composer(_expected_process_id: u32) -> bool {
+    false
+}
+
 
 #[cfg(not(target_os = "windows"))]
 pub fn foreground_gui_caret_is_in_search_field(_expected_process_id: u32) -> bool {
