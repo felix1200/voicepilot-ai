@@ -1,3 +1,3 @@
-Build the Windows installer for the tested WeChat clipboard plain-text format classification and Enter-to-search fix.
-Include commit dac9cf6645dbcab422c98a6f024d1689d5c89be3 and successful Windows Rust tests run 53073571481.
+Build the Windows installer for the tested Windows SendInput Unicode text entry path that bypasses the system clipboard.
+Include commit 1c2a27dd305f2aefeb32aee06c38648d47509a61 and successful Windows Rust tests run 53077698823.
 2027-01-01.
