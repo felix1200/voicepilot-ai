@@ -27,7 +27,7 @@ fn voice_command_epoch_matches(start_epoch: u64, current_epoch: u64) -> bool {
 fn send_unicode_text(text: &str) -> Result<(), String> {
     use winapi::shared::minwindef::UINT;
     use winapi::um::winuser::{
-        SendInput, INPUT, INPUT_KEYBOARD, INPUT_u, KEYBDINPUT,
+        SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT,
         KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
     };
 
