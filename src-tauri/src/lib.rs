@@ -1572,7 +1572,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 return Ok(format!("已为“{recipient}”填写微信消息草稿。需要发送时，请明确说“然后发送”。"));
             }
             if is_wechat_contact_change_prompt(&lower) {
-                return Ok("可以换联系人。请说“微信搜索联系人姓名”或“切换到联系人姓名”，再在搜索结果中打开正确的聊天窗口。");
+                return Ok("可以换联系人。请说“微信搜索联系人姓名”或“切换到联系人姓名”，再在搜索结果中打开正确的聊天窗口。".into());
             }
             if is_wechat_followup_prompt(&lower) {
                 return Ok("请先确认已打开正确联系人的聊天窗口，并让光标停在底部消息输入框，然后说“回复：你要发送的内容”；说“回复：内容，然后发送”可直接发送。".into());
