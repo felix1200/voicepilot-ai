@@ -147,6 +147,23 @@ pub fn foreground_process_id() -> Option<u32> {
     foreground_window().map(|window| window.process_id)
 }
 
+#[cfg(target_os = "windows")]
+pub fn foreground_window_rect() -> Option<(i32, i32, i32, i32)> {
+    use winapi::shared::windef::RECT;
+    use winapi::um::winuser::{GetForegroundWindow, GetWindowRect};
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() { return None; }
+        let mut rect: RECT = std::mem::zeroed();
+        if GetWindowRect(hwnd, &mut rect) == 0 { return None; }
+        if rect.right <= rect.left || rect.bottom <= rect.top { return None; }
+        Some((rect.left, rect.top, rect.right, rect.bottom))
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn foreground_window_rect() -> Option<(i32, i32, i32, i32)> { None }
+
 pub fn foreground_window_title() -> Option<String> {
     foreground_window().map(|window| window.title)
 }
