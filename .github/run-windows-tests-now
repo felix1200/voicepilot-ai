@@ -1,4 +1,2 @@
-Run Windows Rust tests for WeChat clipboard classification and explicit Enter search submission.
-Verify CF_TEXT/CF_OEMTEXT/CF_UNICODETEXT/CF_LOCALE are accepted and HTML, image, and file formats are rejected without modification.
-Verify WeChat search sends Enter only after the query has been pasted and foreground focus remains in WeChat.
-2026-12-31.
+Run Windows Rust tests for the clipboard-free UTF-16 SendInput implementation used by WeChat search.
+Commit: ebbbe26cd0de0b6df6b47c74de9b43f41a87ed29
