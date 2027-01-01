@@ -1333,12 +1333,19 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                         }
                         let focused = ui_automation::inspect_focused_control()?.focused;
                         let focused_process = window_inspection::process_name_for_id(focused.process_id);
+                        let standard_chat_edit = is_supported_text_control_type(&focused.control_type)
+                            && !ui_automation::is_wechat_search_control_summary(&focused);
+                        // Some Qt WeChat releases expose only the focused top-level
+                        // window to UIA. For an explicit "发消息" command, accept that
+                        // narrow root identity only when Win32 independently confirms
+                        // the keyboard-focus HWND belongs to the same foreground process.
+                        let qt_chat_context = ui_automation::is_wechat_qt_root_window(&focused)
+                            && window_inspection::foreground_gui_focus_matches_process(process_id);
                         if !is_wechat_process_name(&focused_process)
                             || !focused.is_enabled || !focused.has_keyboard_focus
-                            || focused.is_password || !is_supported_text_control_type(&focused.control_type)
-                            || ui_automation::is_wechat_search_control_summary(&focused) {
+                            || focused.is_password || !(standard_chat_edit || qt_chat_context) {
                             return Err(format!(
-                                "当前焦点不是可确认的微信聊天文本输入框（控件：{} / {}）。请先点击聊天消息输入框，再重试。",
+                                "当前焦点不是可确认的微信聊天输入位置（控件：{} / {}）。请先点击聊天消息输入框，再重试。",
                                 focused.name, focused.control_type
                             ));
                         }
