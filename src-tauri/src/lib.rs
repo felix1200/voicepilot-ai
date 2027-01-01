@@ -440,6 +440,7 @@ fn is_wechat_message_intent(lower: &str) -> bool {
 
 fn parse_wechat_current_chat_message(spoken: &str) -> Option<(&str, bool)> {
     let lower = spoken.to_lowercase();
+    if is_wechat_read_message_command(&lower) { return None; }
     let marker = ["继续对话", "继续回复", "发送消息", "发一条消息", "发消息", "回复消息", "回消息", "回复"]
         .iter()
         .find(|marker| lower.contains(**marker))?;
@@ -457,12 +458,13 @@ fn is_wechat_send_current_draft_command(lower: &str) -> bool {
 
 fn is_wechat_read_message_command(lower: &str) -> bool {
     ["读一下对方回复", "读取对方消息", "读一下聊天内容", "读取聊天内容",
-     "对方说了什么", "读一下微信消息", "读出微信消息", "看看对方回复"]
+     "对方说了什么", "读一下微信消息", "读出微信消息", "看看对方回复",
+     "对方回复", "对方回消息", "收到新消息", "读消息", "读取消息", "查看聊天消息"]
         .iter().any(|phrase| lower.contains(phrase))
 }
 
 fn is_wechat_followup_prompt(lower: &str) -> bool {
-    ["继续对话", "继续回复", "我要回复", "回复一下"]
+    ["继续对话", "继续回复", "我要回复", "回复一下", "回复", "回消息", "发消息"]
         .iter().any(|phrase| trim_voice_trailing_punctuation(lower).trim() == *phrase)
 }
 
@@ -638,8 +640,8 @@ fn wait_for_wechat_search_focus(expected_process_id: u32) -> Result<ui_automatio
         // UIA and Win32 report the Qt top-level window as the keyboard target.
         // Accept this narrow context only immediately after this command sent
         // Ctrl+F, and only while the same WeChat process remains foregrounded.
-        // The caller uses clipboard paste (not blind UIA ValuePattern writes)
-        // and never opens a contact automatically on this un-readable path.
+        // The caller uses direct Windows Unicode keyboard input (not clipboard
+        // mutation) and never opens a contact automatically on this unreadable path.
         if focus.process_id == expected_process_id
             && is_wechat_process_name(&process_name)
             && ui_automation::is_wechat_qt_search_context(&focus)
@@ -2326,7 +2328,10 @@ mod tests {
         assert!(is_wechat_message_intent("继续对话"));
         assert!(is_wechat_send_current_draft_command("发送。"));
         assert!(is_wechat_read_message_command("读一下对方回复"));
+        assert!(is_wechat_read_message_command("对方回消息了"));
+        assert_eq!(parse_wechat_current_chat_message("对方回复了什么"), None);
         assert!(is_wechat_followup_prompt("继续对话。"));
+        assert!(is_wechat_followup_prompt("发消息"));
     }
 
     #[test]
