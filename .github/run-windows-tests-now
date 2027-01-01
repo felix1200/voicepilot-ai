@@ -1,2 +1,4 @@
-Run Windows tests for WeChat search with safe restoration of empty and plain-text clipboards
-Validate that multi-format clipboard contents remain untouched
+Run Windows Rust tests for WeChat clipboard classification and explicit Enter search submission.
+Verify CF_TEXT/CF_OEMTEXT/CF_UNICODETEXT/CF_LOCALE are accepted and HTML, image, and file formats are rejected without modification.
+Verify WeChat search sends Enter only after the query has been pasted and foreground focus remains in WeChat.
+2026-12-31.
