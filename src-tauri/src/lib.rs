@@ -1496,13 +1496,28 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     let context = ui_automation::inspect_focused_control()?;
                     let focused = context.focused;
                     let focused_process = window_inspection::process_name_for_id(focused.process_id);
+                    let standard_text_control = is_supported_text_control_type(&focused.control_type);
+                    let qt_root_context = ui_automation::is_wechat_qt_root_window(&focused)
+                        && window_inspection::foreground_gui_focus_matches_process(wechat_process_id);
                     if !is_wechat_process_name(&focused_process)
                         || !focused.is_enabled || !focused.has_keyboard_focus
-                        || focused.is_password || !is_supported_text_control_type(&focused.control_type)
+                        || focused.is_password || !(standard_text_control || qt_root_context)
                     {
                         return Err(format!(
-                            "无法确认微信中已聚焦的普通文本输入框（控件进程：{focused_process}），后续输入已停止。"
+                            "无法确认微信当前键盘焦点属于可输入文本的位置（控件进程：{focused_process}），后续输入已停止。"
                         ));
+                    }
+                    Ok(())
+                };
+                let ensure_wechat_chat_composer_focus = || -> Result<(), String> {
+                    ensure_wechat_text_focus()?;
+                    let focused = ui_automation::inspect_focused_control()?.focused;
+                    if ui_automation::is_wechat_qt_root_window(&focused) {
+                        if !window_inspection::foreground_gui_caret_is_in_chat_composer(wechat_process_id) {
+                            return Err("已打开联系人聊天窗口，但 Windows 未确认输入光标位于底部聊天消息框；请点击消息输入框后重试。".into());
+                        }
+                    } else if ui_automation::is_wechat_search_control_summary(&focused) {
+                        return Err("当前焦点仍在微信搜索框，不是聊天消息输入框；本次没有输入消息。".into());
                     }
                     Ok(())
                 };
@@ -1534,9 +1549,9 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                         return Err(format!("无法在微信当前窗口中唯一确认联系人“{recipient}”（找到 {exact_matches} 个精确匹配项），因此没有发送消息。"));
                     }
                 }
-                ensure_wechat_text_focus()?;
+                ensure_wechat_chat_composer_focus()?;
                 send_unicode_text(message).map_err(|e| format!("无法输入微信消息：{e}"))?;
-                ensure_wechat_text_focus()?;
+                ensure_wechat_chat_composer_focus()?;
                 if send_requested {
                     let process_id = window_inspection::foreground_process_id()
                         .ok_or_else(|| "消息已输入，但无法确认微信仍处于前台，因此没有点击发送。".to_string())?;
