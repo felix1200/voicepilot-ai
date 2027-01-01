@@ -928,6 +928,113 @@ pub fn click_named_button(process_id: u32, query: String) -> Result<String, Stri
 }
 
 #[cfg(target_os = "windows")]
+fn open_unique_wechat_contact_result_on_com_thread(process_id: u32, query: String) -> Result<String, String> {
+    use uiautomation::{patterns::UIInvokePattern, UIAutomation};
+    if crate::window_inspection::foreground_process_id() != Some(process_id) {
+        return Err("微信活动窗口已变化，未打开搜索结果。".into());
+    }
+    let automation = UIAutomation::new()
+        .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let elements = automation.create_matcher()
+        .process_id(process_id)
+        .depth(8)
+        .timeout(0)
+        .name(query.clone())
+        .find_all()
+        .map_err(|_| "微信没有通过 UI Automation 暴露可访问的联系人搜索结果。".to_string())?;
+    let mut candidates = elements.into_iter().filter(|element| {
+        let summary = summarize_element(element);
+        let kind = summary.control_type.to_ascii_lowercase();
+        summary.process_id == process_id
+            && summary.name.trim().eq_ignore_ascii_case(&query)
+            && summary.is_enabled && !summary.is_offscreen
+            && (kind.contains("listitem") || kind.contains("list item")
+                || kind.contains("dataitem") || kind.contains("data item")
+                || kind.contains("button") || kind.contains("按钮"))
+    });
+    let target = candidates.next()
+        .ok_or_else(|| format!("搜索结果中没有找到名称与“{query}”完全一致、可访问且可操作的联系人条目；没有自动选择其他结果。"))?;
+    if candidates.next().is_some() {
+        return Err(format!("搜索结果中有多个名称为“{query}”的可操作条目；为避免打开错误联系人，请手动确认。"));
+    }
+    let summary = summarize_element(&target);
+    if summary.process_id != process_id || !summary.is_enabled || summary.is_offscreen
+        || crate::window_inspection::foreground_process_id() != Some(process_id) {
+        return Err("联系人搜索结果的所属进程或可见状态已变化，未执行打开操作。".into());
+    }
+    target.get_pattern::<UIInvokePattern>()
+        .and_then(|pattern| pattern.invoke())
+        .map_err(|_| "已找到唯一联系人条目，但微信未提供可调用的打开操作；未改用盲目坐标点击。".to_string())?;
+    Ok(format!("已调用唯一匹配的微信联系人“{query}”搜索结果。"))
+}
+
+#[cfg(target_os = "windows")]
+pub fn open_unique_wechat_contact_result(process_id: u32, query: String) -> Result<String, String> {
+    if process_id == 0 { return Err("无法确认微信活动窗口的进程。".into()); }
+    let query = normalize_control_query(&query)?;
+    std::thread::spawn(move || open_unique_wechat_contact_result_on_com_thread(process_id, query))
+        .join().map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn open_unique_wechat_contact_result(_process_id: u32, _query: String) -> Result<String, String> {
+    Err("微信联系人搜索结果操作仅支持 Windows 桌面版。".into())
+}
+
+#[cfg(target_os = "windows")]
+fn focus_unique_wechat_chat_composer_on_com_thread(process_id: u32) -> Result<String, String> {
+    use std::{thread, time::Duration};
+    use uiautomation::UIAutomation;
+    if crate::window_inspection::foreground_process_id() != Some(process_id) {
+        return Err("微信活动窗口已变化，未定位聊天输入框。".into());
+    }
+    let automation = UIAutomation::new()
+        .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
+    let elements = automation.create_matcher()
+        .process_id(process_id)
+        .depth(8)
+        .timeout(0)
+        .find_all()
+        .map_err(|_| "微信没有通过 UI Automation 暴露聊天输入框。".to_string())?;
+    let mut candidates = elements.into_iter().filter(|element| {
+        let summary = summarize_element(element);
+        summary.process_id == process_id && summary.is_enabled && !summary.is_offscreen
+            && is_wechat_chat_composer_control_summary(&summary)
+    });
+    let target = candidates.next()
+        .ok_or_else(|| "联系人已打开，但微信没有通过 UI Automation 暴露可确认的聊天消息输入框。".to_string())?;
+    if candidates.next().is_some() {
+        return Err("联系人已打开，但检测到多个可能的聊天输入框；为避免焦点错位，没有自动输入。".into());
+    }
+    let summary = summarize_element(&target);
+    if !is_wechat_chat_composer_control_summary(&summary)
+        || summary.process_id != process_id || !summary.is_enabled || summary.is_offscreen
+        || crate::window_inspection::foreground_process_id() != Some(process_id) {
+        return Err("聊天输入框焦点核验未通过，未执行输入。".into());
+    }
+    target.set_focus().map_err(|_| "无法将键盘焦点定位到微信聊天消息输入框。".to_string())?;
+    thread::sleep(Duration::from_millis(100));
+    if target.has_keyboard_focus().unwrap_or(false)
+        && crate::window_inspection::foreground_process_id() == Some(process_id) {
+        Ok("已将键盘焦点定位到微信聊天消息输入框，并确认焦点状态。".into())
+    } else {
+        Err("已请求定位聊天消息输入框，但 Windows 未确认键盘焦点已转移。".into())
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn focus_unique_wechat_chat_composer(process_id: u32) -> Result<String, String> {
+    if process_id == 0 { return Err("无法确认微信活动窗口的进程。".into()); }
+    std::thread::spawn(move || focus_unique_wechat_chat_composer_on_com_thread(process_id))
+        .join().map_err(|_| "Windows UI Automation worker thread stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn focus_unique_wechat_chat_composer(_process_id: u32) -> Result<String, String> {
+    Err("微信聊天输入框聚焦仅支持 Windows 桌面版。".into())
+}
+
+#[cfg(target_os = "windows")]
 fn find_named_controls_on_com_thread(process_id: u32, query: String) -> Result<Vec<ControlSummary>, String> {
     use uiautomation::UIAutomation;
 
