@@ -468,6 +468,12 @@ fn is_wechat_followup_prompt(lower: &str) -> bool {
         .iter().any(|phrase| trim_voice_trailing_punctuation(lower).trim() == *phrase)
 }
 
+fn is_wechat_contact_change_prompt(lower: &str) -> bool {
+    ["换人", "换个人", "换一个人", "换个联系人", "换一个联系人", "换个好友", "换一个好友"]
+        .iter().any(|phrase| trim_voice_trailing_punctuation(lower).trim() == *phrase
+            || trim_voice_trailing_punctuation(lower).trim().starts_with(&format!("{phrase}继续")))
+}
+
 fn parse_wechat_named_recipient(spoken: &str) -> Option<&str> {
     let message_start = ["发送消息", "发一条消息", "发消息"]
         .iter()
@@ -1187,6 +1193,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
             || (wechat_is_foreground && (is_wechat_message_intent(&lower)
                 || is_wechat_send_current_draft_command(&lower)
                 || is_wechat_read_message_command(&lower)
+                || is_wechat_contact_change_prompt(&lower)
                 || parse_wechat_contact_switch(spoken).is_some())) {
             let wechat_is_foreground = window_inspection::foreground_process_name()
                 .as_deref().is_some_and(is_wechat_process_name);
@@ -1563,6 +1570,9 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                         .map_err(|error| format!("消息已输入到“{recipient}”聊天框，但发送按钮调用失败：{error}"));
                 }
                 return Ok(format!("已为“{recipient}”填写微信消息草稿。需要发送时，请明确说“然后发送”。"));
+            }
+            if is_wechat_contact_change_prompt(&lower) {
+                return Ok("可以换联系人。请说“微信搜索联系人姓名”或“切换到联系人姓名”，再在搜索结果中打开正确的聊天窗口。");
             }
             if is_wechat_followup_prompt(&lower) {
                 return Ok("请先确认已打开正确联系人的聊天窗口，并让光标停在底部消息输入框，然后说“回复：你要发送的内容”；说“回复：内容，然后发送”可直接发送。".into());
@@ -2369,6 +2379,8 @@ mod tests {
         assert_eq!(parse_wechat_current_chat_message("对方回复了什么"), None);
         assert!(is_wechat_followup_prompt("继续对话。"));
         assert!(is_wechat_followup_prompt("发消息"));
+        assert!(is_wechat_contact_change_prompt("换人"));
+        assert!(is_wechat_contact_change_prompt("换人继续对话"));
         assert_eq!(parse_wechat_named_recipient("给张三发消息：你好"), Some("张三"));
         assert_eq!(parse_wechat_named_recipient("请给李四发消息：收到"), Some("李四"));
         assert_eq!(parse_wechat_named_recipient("我给王五发消息：我到了"), Some("王五"));
