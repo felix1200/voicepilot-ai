@@ -564,6 +564,17 @@ fn read_visible_text_on_com_thread(expected_process_id: u32, app_label: &str) ->
             || kind.contains("edit") || kind.contains("编辑") {
             continue;
         }
+        // Some desktop apps expose message bubbles as accessible names without
+        // implementing TextPattern. Preserve those bounded text/list-item names.
+        let is_message_like = ["text", "document", "listitem", "list item", "dataitem", "custom", "文本", "文档", "列表项"]
+            .iter().any(|kind_name| kind.contains(kind_name));
+        if is_message_like && !summary.name.trim().is_empty() {
+            let normalized = summary.name.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !normalized.is_empty() && seen.insert(normalized.clone()) {
+                if !output.is_empty() { output.push('\n'); }
+                output.push_str(&normalized);
+            }
+        }
         let Ok(pattern) = element.get_pattern::<UITextPattern>() else { continue; };
         let Ok(ranges) = pattern.get_visible_ranges() else { continue; };
         for range in ranges.into_iter().take(4) {
