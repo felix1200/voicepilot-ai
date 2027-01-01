@@ -1403,10 +1403,11 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
             let recipient = ["给微信", "微信给", "给联系人", "发给"]
                 .iter().find_map(|marker| spoken.find(marker).map(|i| {
                     let rest = spoken[i + marker.len()..].trim();
-                    rest.split("发消息").next().unwrap_or(rest)
-                        .split("发送消息").next().unwrap_or(rest).trim()
+                    ["发一条消息", "发送消息", "发消息"]
+                        .iter().find_map(|marker| rest.split(marker).next())
+                        .unwrap_or(rest).trim()
                 })).unwrap_or("");
-            let raw_message = ["发消息", "发送消息", "说", "输入", "回复"]
+            let raw_message = ["发一条消息", "发消息", "发送消息", "说", "输入", "回复"]
                 .iter().find_map(|marker| spoken.find(marker).map(|i| spoken[i + marker.len()..].trim()))
                 .unwrap_or("");
             let (message, send_requested) = split_explicit_send_suffix(raw_message);
