@@ -676,7 +676,8 @@ fn wait_for_wechat_search_focus(expected_process_id: u32) -> Result<ui_automatio
             && is_wechat_process_name(&process_name)
             && ui_automation::is_wechat_qt_search_context(&focus)
             && window_inspection::foreground_process_id() == Some(expected_process_id)
-            && window_inspection::foreground_gui_focus_matches_process(expected_process_id) {
+            && window_inspection::foreground_gui_focus_matches_process(expected_process_id)
+            && window_inspection::foreground_gui_caret_is_in_search_field(expected_process_id) {
             return Ok(focus);
         }
 
@@ -1247,7 +1248,8 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 let focus = initial_focus;
                 let confirmed_process = window_inspection::process_name_for_id(focus.process_id);
                 let qt_search_context = ui_automation::is_wechat_qt_search_context(&focus)
-                    && window_inspection::foreground_gui_focus_matches_process(process_id);
+                    && window_inspection::foreground_gui_focus_matches_process(process_id)
+                    && window_inspection::foreground_gui_caret_is_in_search_field(process_id);
                 if !is_wechat_process_name(&confirmed_process) || !focus.is_enabled || focus.is_offscreen
                     || !focus.has_keyboard_focus || focus.is_password
                     || !(ui_automation::is_wechat_search_control_summary(&focus) || qt_search_context)
@@ -1306,8 +1308,9 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     if !ui_automation::is_wechat_qt_search_context(&before_type)
                         || !ui_automation::is_same_control_identity(&before_type, &focus)
                         || window_inspection::foreground_process_id() != Some(process_id)
-                        || !window_inspection::foreground_gui_focus_matches_process(process_id) {
-                        return Err("微信搜索焦点在输入前发生变化；为避免输入到其他位置，本次操作已取消。".into());
+                        || !window_inspection::foreground_gui_focus_matches_process(process_id)
+                        || !window_inspection::foreground_gui_caret_is_in_search_field(process_id) {
+                        return Err("微信搜索焦点在输入前发生变化；为避免把搜索词写入聊天消息框，本次操作已取消。".into());
                     }
                     send_unicode_text(query)?;
                     thread::sleep(Duration::from_millis(180));
@@ -1518,6 +1521,21 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     }
                     Ok(())
                 };
+                let ensure_wechat_search_focus = || -> Result<(), String> {
+                    ensure_wechat_foreground()?;
+                    let focused = ui_automation::inspect_focused_control()?.focused;
+                    let focused_process = window_inspection::process_name_for_id(focused.process_id);
+                    let standard_search = ui_automation::is_wechat_search_control_summary(&focused);
+                    let qt_search = ui_automation::is_wechat_qt_root_window(&focused)
+                        && window_inspection::foreground_gui_focus_matches_process(wechat_process_id)
+                        && window_inspection::foreground_gui_caret_is_in_search_field(wechat_process_id);
+                    if !is_wechat_process_name(&focused_process)
+                        || !focused.is_enabled || !focused.has_keyboard_focus
+                        || focused.is_password || !(standard_search || qt_search) {
+                        return Err("无法确认微信搜索输入框已获得焦点；为避免把联系人名称输入到聊天消息中，本次操作已停止。".into());
+                    }
+                    Ok(())
+                };
                 let ensure_wechat_chat_composer_focus = || -> Result<(), String> {
                     ensure_wechat_text_focus()?;
                     let focused = ui_automation::inspect_focused_control()?.focused;
@@ -1537,9 +1555,9 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 thread::sleep(Duration::from_millis(300));
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
-                ensure_wechat_text_focus()?;
+                ensure_wechat_search_focus()?;
                 send_unicode_text(recipient).map_err(|e| format!("无法输入微信联系人：{e}"))?;
-                ensure_wechat_text_focus()?;
+                ensure_wechat_search_focus()?;
                 enigo.key(Key::Return, Direction::Click).map_err(|e| e.to_string())?;
                 ensure_wechat_foreground()?;
                 thread::sleep(Duration::from_millis(900));
