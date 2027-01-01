@@ -1513,7 +1513,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
                 ensure_wechat_text_focus()?;
-                enigo.text(recipient).map_err(|e| format!("无法输入微信联系人：{e}"))?;
+                send_unicode_text(recipient).map_err(|e| format!("无法输入微信联系人：{e}"))?;
                 ensure_wechat_text_focus()?;
                 enigo.key(Key::Return, Direction::Click).map_err(|e| e.to_string())?;
                 ensure_wechat_foreground()?;
@@ -1534,7 +1534,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     }
                 }
                 ensure_wechat_text_focus()?;
-                enigo.text(message).map_err(|e| format!("无法输入微信消息：{e}"))?;
+                send_unicode_text(message).map_err(|e| format!("无法输入微信消息：{e}"))?;
                 ensure_wechat_text_focus()?;
                 if send_requested {
                     let process_id = window_inspection::foreground_process_id()
