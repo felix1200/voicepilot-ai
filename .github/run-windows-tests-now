@@ -1,9 +1,3 @@
-Run Windows Rust tests for Qt WeChat search and composer focus fallbacks.
+Run Windows Rust/frontend tests for latest main.
 
-Run after current-chat pointer fallback fix.
-
-Run after exact WeChat search result activation and chat composer focus helpers.
-
-Run after the Qt-specific verified composer focus fallback.
-
-Run after tightening the WeChat title identity check.
+Includes exact WeChat contact title verification, search-caret-gated keyboard navigation, and stale voice-start cancellation.
