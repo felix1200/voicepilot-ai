@@ -296,6 +296,9 @@ export default function App() {
 
   async function toggleVoiceInput() {
     if (voiceSessionRef.current) { stopVoiceSession(); return; }
+    // Invalidate an earlier Start attempt if Stop or another Start happens while
+    // an IPC check is still pending.
+    const startAttemptId = ++voiceSessionIdRef.current;
     if (getPlatformKind() === "desktop") {
       try {
         // A rapid Stop → Start must not let the previous session's delayed
@@ -306,9 +309,10 @@ export default function App() {
           if (cancelVoiceCommandPromiseRef.current === pendingCancel) {
             cancelVoiceCommandPromiseRef.current = null;
           }
-          if (voiceSessionRef.current) return;
+          if (voiceSessionRef.current || startAttemptId !== voiceSessionIdRef.current) return;
         }
         const cloudReady = await desktopInvoke<boolean>("has_tencent_asr_credentials");
+        if (voiceSessionRef.current || startAttemptId !== voiceSessionIdRef.current) return;
         if (cloudReady) {
           voiceSessionIdRef.current += 1;
           const sessionId = voiceSessionIdRef.current;
@@ -356,6 +360,7 @@ export default function App() {
           return;
         }
       } catch (error) {
+        if (startAttemptId !== voiceSessionIdRef.current || voiceSessionRef.current) return;
         setNotice("无法检查腾讯云语音配置：" + String(error));
         return;
       }
