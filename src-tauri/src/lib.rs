@@ -670,8 +670,45 @@ fn complete_wechat_contact_search(process_id: u32, query: &str) -> Result<String
     if !opened_by_search {
         return Err("无法确认已进入目标联系人聊天窗口。".into());
     }
-    let focus_result = ui_automation::focus_unique_wechat_chat_composer(process_id)
-        .map_err(|error| format!("已进入联系人聊天窗口，但未能自动将光标定位到消息输入框：{error}"))?;
+    let focus_result = match ui_automation::focus_unique_wechat_chat_composer(process_id) {
+        Ok(result) => result,
+        Err(uia_error) => {
+            // Some WeChat Qt builds expose only the root window through UIA.
+            // Use a bounded lower-right click only after the chat title is verified,
+            // and accept it only when Windows reports a real caret in the composer region.
+            let focused = ui_automation::focused_control_summary()
+                .map_err(|_| format!("已进入联系人聊天窗口，但 UI Automation 无法定位消息输入框：{uia_error}"))?;
+            if !ui_automation::is_wechat_qt_root_window(&focused)
+                || focused.process_id != process_id
+                || !focused.has_keyboard_focus
+                || !window_inspection::foreground_gui_focus_matches_process(process_id) {
+                return Err(format!("已进入联系人聊天窗口，但未能自动将光标定位到消息输入框：{uia_error}"));
+            }
+            use enigo::{Button, Coordinate, Direction, Enigo, Mouse, Settings};
+            let (left, top, right, bottom) = window_inspection::foreground_window_rect()
+                .ok_or_else(|| "无法读取微信窗口尺寸，未尝试坐标定位消息输入框。".to_string())?;
+            let width = right - left;
+            let height = bottom - top;
+            if width < 500 || height < 400 {
+                return Err("微信窗口尺寸过小，无法安全定位聊天输入框；请先放大微信窗口。".into());
+            }
+            let x = left + width * 70 / 100;
+            let y = top + height * 87 / 100;
+            let mut mouse = Enigo::new(&Settings::default())
+                .map_err(|error| format!("无法初始化微信输入框定位操作：{error}"))?;
+            mouse.move_mouse(x, y, Coordinate::Abs)
+                .map_err(|error| format!("无法移动到微信聊天输入区域：{error}"))?;
+            mouse.button(Button::Left, Direction::Click)
+                .map_err(|error| format!("无法点击微信聊天输入区域：{error}"))?;
+            thread::sleep(Duration::from_millis(120));
+            if window_inspection::foreground_process_id() != Some(process_id)
+                || !window_inspection::foreground_gui_focus_matches_process(process_id)
+                || !window_inspection::foreground_gui_caret_is_in_chat_composer(process_id) {
+                return Err("已尝试点击微信底部消息输入区域，但 Windows 未确认输入光标位于聊天编辑区；为避免把文字输入到错误位置，本次没有继续。".into());
+            }
+            "已通过微信 Qt 窗口的受限备用定位点击消息输入框，并确认 Windows 光标位于底部聊天编辑区。".to_string()
+        }
+    };
     let title = window_inspection::foreground_window_title().unwrap_or_default();
     if window_inspection::foreground_process_id() != Some(process_id)
         || !window_inspection::window_title_identifies_contact(&title, query) {
