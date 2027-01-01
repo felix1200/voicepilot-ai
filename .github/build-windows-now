@@ -1,4 +1,2 @@
-Build the Windows installer after the audited WeChat conversation flow and regression fixes.
-Include latest main commit eff91f4e5a32265849d222968720062ababfe911.
-Run frontend build and all Rust tests before packaging.
-2026-12-31 final audited WeChat workflow build.
+Build the latest tested Windows installer for VoicePilot AI.
+Tested main commit: bbab6584dd8137827633c65ca40bac2e8116e51c
