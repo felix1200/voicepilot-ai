@@ -657,7 +657,8 @@ fn complete_wechat_contact_search(process_id: u32, query: &str) -> Result<String
         let result = match ui_automation::open_unique_wechat_contact_result(process_id, query.to_string()) {
             Ok(result) => result,
             Err(uia_error) if uia_error.contains("没有找到符合名称的控件")
-                || uia_error.contains("没有找到") => {
+                || uia_error.contains("没有找到")
+                || uia_error.contains("没有通过 UI Automation 暴露可访问的联系人搜索结果") => {
                 // WeChat's Qt search-results list is absent from this build's UIA
                 // tree. After the search has already been submitted, use the
                 // app's own keyboard navigation to select the first result.
