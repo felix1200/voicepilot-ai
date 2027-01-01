@@ -585,7 +585,7 @@ export default function App() {
             <p className="intro">直接说出你想完成的事情，VoicePilot 会尽力帮你操作电脑。</p>
             {getPlatformKind() === "desktop" && (
               <section className="safe-action-panel">
-                <div><small>VOICE-FIRST DESKTOP CONTROL</small><b>Say it. Let your PC do it.</b><p>优先试试：“搜索今天的 AI 新闻”、“微信给张三发消息下午三点开会”、“Excel记录 日期，项目，数量，备注”。微信指令末尾明确说“然后发送”时会直接发送；Excel 从当前选中单元格开始填写。</p></div>
+                <div><small>VOICE-FIRST DESKTOP CONTROL</small><b>Say it. Let your PC do it.</b><p>优先试试：“搜索今天的 AI 新闻”、“微信搜索张三”，在搜索结果中打开联系人后说“回复：下午三点见”或“回复：下午三点见，然后发送”；也可以说“读一下对方回复”查看当前聊天中可读取的文字。Excel 从当前选中单元格开始填写。</p></div>
                 <div className="safe-action-controls">
                   <input type="url" value={websiteUrl} onChange={event => setWebsiteUrl(event.target.value)} onKeyDown={event => { if (event.key === "Enter") void openWebsite(); }} placeholder="https://example.com" aria-label="Website address" />
                   <button className="send" disabled={!websiteUrl.trim() || openingWebsite} onClick={() => void openWebsite()}>{openingWebsite ? "Opening…" : "Review & open ↗"}</button>
