@@ -39,6 +39,20 @@ pub fn is_wechat_search_control_summary(summary: &ControlSummary) -> bool {
     editable && (identity.contains("search") || identity.contains("搜索"))
 }
 
+pub fn is_wechat_chat_composer_control_summary(summary: &ControlSummary) -> bool {
+    let identity = format!(
+        "{} {} {}",
+        summary.name, summary.automation_id, summary.class_name
+    ).to_ascii_lowercase();
+    let kind = summary.control_type.to_ascii_lowercase();
+    let editable = kind.contains("edit") || kind.contains("编辑")
+        || kind.contains("document") || kind.contains("文档")
+        || kind.contains("custom") || kind.contains("自定义");
+    let chat_identity = ["message", "消息", "chat", "聊天", "composer", "compose", "input", "输入"]
+        .iter().any(|marker| identity.contains(marker));
+    editable && chat_identity && !is_wechat_search_control_summary(summary)
+}
+
 /// Some WeChat Qt builds expose the top-level Qt window, not the focused
 /// search child, through UI Automation. This is accepted only as a *search
 /// context* after this command has explicitly sent Ctrl+F while WeChat is
@@ -103,6 +117,14 @@ mod wechat_search_control_tests {
         assert!(is_wechat_search_control_summary(&control("搜索", "Edit", "")));
         assert!(!is_wechat_search_control_summary(&control("输入消息", "Edit", "")));
         assert!(!is_wechat_search_control_summary(&control("", "Edit", "")));
+    }
+
+    #[test]
+    fn chat_composer_requires_an_accessible_chat_or_message_identity() {
+        assert!(super::is_wechat_chat_composer_control_summary(&control("输入消息", "Edit", "")));
+        assert!(super::is_wechat_chat_composer_control_summary(&control("", "Edit", "chat-input")));
+        assert!(!super::is_wechat_chat_composer_control_summary(&control("搜索", "Edit", "search-input")));
+        assert!(!super::is_wechat_chat_composer_control_summary(&control("", "Edit", "")));
     }
 
     #[test]
