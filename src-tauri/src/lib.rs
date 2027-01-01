@@ -1452,7 +1452,8 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                         // the keyboard-focus HWND belongs to the same foreground process.
                         let qt_chat_context = ui_automation::is_wechat_qt_root_window(&focused)
                             && window_inspection::foreground_gui_focus_matches_process(process_id)
-                            && window_inspection::foreground_gui_caret_is_in_chat_composer(process_id);
+                            && (window_inspection::foreground_gui_caret_is_in_chat_composer(process_id)
+                                || window_inspection::foreground_mouse_cursor_is_in_chat_composer(process_id));
                         if !is_wechat_process_name(&focused_process)
                             || !focused.is_enabled || !focused.has_keyboard_focus
                             || focused.is_password || !(standard_chat_edit || qt_chat_context) {
