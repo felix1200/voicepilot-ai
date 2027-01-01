@@ -229,12 +229,16 @@ pub fn foreground_gui_focus_matches_process(_expected_process_id: u32) -> bool {
     false
 }
 
-/// Confirm that Windows reports a real text caret in the lower portion of the
-/// foreground window. WeChat's Qt UIA provider may expose only its root window;
-/// the caret location helps distinguish the bottom chat composer from the top
-/// contact-search field before VoicePilot types a message.
+/// Confirm that Windows reports a real text caret in a bounded vertical
+/// region of the foreground window. WeChat's Qt UIA provider may expose only
+/// its root window, so the caret's position helps distinguish the top search
+/// field from the bottom chat composer before typing.
 #[cfg(target_os = "windows")]
-pub fn foreground_gui_caret_is_in_chat_composer(expected_process_id: u32) -> bool {
+fn foreground_gui_caret_is_in_window_region(
+    expected_process_id: u32,
+    min_percent: i32,
+    max_percent: i32,
+) -> bool {
     use std::mem::zeroed;
     use winapi::shared::windef::POINT;
     use winapi::um::winuser::{
@@ -276,12 +280,28 @@ pub fn foreground_gui_caret_is_in_chat_composer(expected_process_id: u32) -> boo
             return false;
         }
         let relative_y = caret_point.y - window_rect.top;
-        relative_y >= (height * 55 / 100) && relative_y <= height
+        relative_y * 100 >= height * min_percent
+            && relative_y * 100 <= height * max_percent
     }
+}
+
+#[cfg(target_os = "windows")]
+pub fn foreground_gui_caret_is_in_chat_composer(expected_process_id: u32) -> bool {
+    foreground_gui_caret_is_in_window_region(expected_process_id, 55, 100)
+}
+
+#[cfg(target_os = "windows")]
+pub fn foreground_gui_caret_is_in_search_field(expected_process_id: u32) -> bool {
+    foreground_gui_caret_is_in_window_region(expected_process_id, 0, 45)
 }
 
 #[cfg(not(target_os = "windows"))]
 pub fn foreground_gui_caret_is_in_chat_composer(_expected_process_id: u32) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn foreground_gui_caret_is_in_search_field(_expected_process_id: u32) -> bool {
     false
 }
 
