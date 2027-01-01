@@ -1,2 +1,3 @@
-Build the Windows installer for the latest successfully tested WeChat clipboard preservation fix.
-Include tested commit 7a6be04bfe1c258ec73505faf2241babf022f7fb and test run 52899848670 (success). 2026-12-30.
+Build the Windows installer for the tested WeChat clipboard plain-text format classification and Enter-to-search fix.
+Include commit dac9cf6645dbcab422c98a6f024d1689d5c89be3 and successful Windows Rust tests run 53073571481.
+2027-01-01.
