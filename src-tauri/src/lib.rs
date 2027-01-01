@@ -297,6 +297,12 @@ fn is_reverse_tab_command(lower: &str) -> bool {
 }
 
 fn is_browser_voice_command(lower: &str) -> bool {
+    // "搜索微信联系人张三" is an explicit WeChat search even though the
+    // word 微信 follows 搜索. Keep it out of the browser's generic search route.
+    if parse_wechat_contact_search(lower).is_some()
+        || parse_wechat_contact_switch(lower).is_some() {
+        return false;
+    }
     lower.contains("浏览器")
         || lower.contains("网页")
         || lower.contains("网站")
@@ -461,15 +467,24 @@ fn is_wechat_followup_prompt(lower: &str) -> bool {
 }
 
 fn parse_wechat_contact_switch(spoken: &str) -> Option<&str> {
-    const PREFIXES: [&str; 3] = ["微信切换到", "切换到联系人", "切换到好友"];
+    const PREFIXES: [&str; 4] = ["微信切换到", "切换到微信联系人", "切换到联系人", "切换到好友"];
     let trimmed = spoken.trim();
-    let (_, prefix) = PREFIXES.iter()
-        .find_map(|prefix| trimmed.starts_with(prefix).then_some((0, *prefix)))?;
+    let prefix = PREFIXES.iter()
+        .find(|prefix| trimmed.starts_with(**prefix))
+        .copied()
+        .or_else(|| trimmed.starts_with("切换到").then_some("切换到"))?;
     let query = trimmed[prefix.len()..].trim()
         .trim_end_matches("的聊天")
         .trim_end_matches("聊天")
         .trim_matches(|c: char| matches!(c, '。' | '！' | '？' | '，' | ',' | '!' | '?'));
-    if query.is_empty() || query.chars().count() > 80 { None } else { Some(query) }
+    let lower_query = query.to_lowercase();
+    if query.is_empty() || query.chars().count() > 80
+        || ["微信", "wechat", "浏览器", "chrome", "edge", "excel", "记事本", "计算器"]
+            .contains(&lower_query.as_str()) {
+        None
+    } else {
+        Some(query)
+    }
 }
 
 fn excel_sheet_navigation_direction(spoken: &str) -> Option<bool> {
@@ -698,7 +713,10 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
         use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
         use std::{thread, time::Duration};
 
-        // Switch to a uniquely identified open window by title or process name.
+        // Switch to a desktop window unless this is a contact switch inside
+        // the already-foregrounded WeChat conversation.
+        let wechat_is_foreground_for_routing = window_inspection::foreground_process_name()
+            .as_deref().is_some_and(is_wechat_process_name);
         let switch_marker = ["切换到", "切到", "激活窗口"]
             .iter()
             .find_map(|marker| spoken.find(marker).map(|index| (index, *marker)));
@@ -713,7 +731,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
             // "切换到下一个标签" is browser navigation, not a request to
             // activate a desktop window whose title happens to contain that phrase.
             if !is_browser_tab_navigation_command(&lower)
-                && parse_wechat_contact_switch(spoken).is_none() {
+                && !(wechat_is_foreground_for_routing && parse_wechat_contact_switch(spoken).is_some()) {
                 return window_inspection::manage_window("activate", Some(target));
             }
         }
@@ -1140,7 +1158,8 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
         // actually the foreground process; never steal a generic "send" command.
         if lower.contains("微信") || lower.contains("wechat")
             || (wechat_is_foreground && (is_wechat_message_intent(&lower)
-                || is_wechat_send_current_draft_command(&lower))) {
+                || is_wechat_send_current_draft_command(&lower)
+                || parse_wechat_contact_switch(spoken).is_some())) {
             let wechat_is_foreground = window_inspection::foreground_process_name()
                 .as_deref().is_some_and(is_wechat_process_name);
             if !wechat_is_foreground {
@@ -2259,6 +2278,8 @@ mod tests {
     #[test]
     fn wechat_contact_search_extracts_only_explicit_search_phrases() {
         assert_eq!(parse_wechat_contact_search("微信搜索张三"), Some("张三"));
+        assert_eq!(parse_wechat_contact_search("搜索微信联系人张三"), Some("张三"));
+        assert_eq!(parse_wechat_contact_search("搜索微信好友周七"), Some("周七"));
         assert_eq!(parse_wechat_contact_search("在微信搜索张三"), Some("张三"));
         assert_eq!(parse_wechat_contact_search("帮我在微信中搜索王五"), Some("王五"));
         assert_eq!(parse_wechat_contact_search("微信搜索联系人赵六"), Some("赵六"));
@@ -2312,7 +2333,10 @@ mod tests {
         assert_eq!(parse_wechat_contact_switch("微信切换到张三"), Some("张三"));
         assert_eq!(parse_wechat_contact_switch("切换到联系人李四"), Some("李四"));
         assert_eq!(parse_wechat_contact_switch("切换到好友产品讨论群"), Some("产品讨论群"));
+        assert_eq!(parse_wechat_contact_switch("切换到张三的聊天"), Some("张三"));
         assert_eq!(parse_wechat_contact_switch("切换到微信"), None);
+        assert!(!is_browser_voice_command("搜索微信联系人张三"));
+        assert!(is_browser_voice_command("搜索微信使用教程"));
     }
 
     #[test]
