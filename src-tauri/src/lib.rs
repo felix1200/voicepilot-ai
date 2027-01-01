@@ -417,21 +417,24 @@ fn spoken_control_click_target(spoken: &str) -> Option<(String, String)> {
 
 fn split_explicit_send_suffix(message: &str) -> (&str, bool) {
     const SUFFIXES: [&str; 6] = ["然后发送", "并发送", "再发送", "立即发送", "直接发送", "发送出去"];
-    if let Some(suffix) = SUFFIXES.iter().find(|suffix| message.ends_with(*suffix)) {
-        (message.strip_suffix(*suffix).unwrap_or(message).trim_end(), true)
+    // ASR often appends sentence punctuation after the send phrase. Strip it
+    // only for suffix detection; preserve punctuation in ordinary message text.
+    let normalized = trim_voice_trailing_punctuation(message);
+    if let Some(suffix) = SUFFIXES.iter().find(|suffix| normalized.ends_with(*suffix)) {
+        (normalized.strip_suffix(*suffix).unwrap_or(normalized).trim_end(), true)
     } else {
         (message, false)
     }
 }
 
 fn is_wechat_message_intent(lower: &str) -> bool {
-    ["发消息", "发送消息", "发一条消息", "发送出去", "发送"]
+    ["发消息", "发送消息", "发一条消息", "发送出去", "回复", "回消息", "继续对话", "继续回复"]
         .iter().any(|phrase| lower.contains(phrase))
 }
 
 fn parse_wechat_current_chat_message(spoken: &str) -> Option<(&str, bool)> {
     let lower = spoken.to_lowercase();
-    let marker = ["发送消息", "发一条消息", "发消息"]
+    let marker = ["继续对话", "继续回复", "发送消息", "发一条消息", "发消息", "回复消息", "回消息", "回复"]
         .iter()
         .find(|marker| lower.contains(**marker))?;
     let index = lower.find(marker)?;
@@ -442,7 +445,31 @@ fn parse_wechat_current_chat_message(spoken: &str) -> Option<(&str, bool)> {
 }
 
 fn is_wechat_send_current_draft_command(lower: &str) -> bool {
-    matches!(lower.trim(), "发送" | "发送消息" | "把消息发出去" | "发出去" | "发送出去")
+    matches!(trim_voice_trailing_punctuation(lower).trim(),
+        "发送" | "发送消息" | "把消息发出去" | "发出去" | "发送出去")
+}
+
+fn is_wechat_read_message_command(lower: &str) -> bool {
+    ["读一下对方回复", "读取对方消息", "读一下聊天内容", "读取聊天内容",
+     "对方说了什么", "读一下微信消息", "读出微信消息", "看看对方回复"]
+        .iter().any(|phrase| lower.contains(phrase))
+}
+
+fn is_wechat_followup_prompt(lower: &str) -> bool {
+    ["继续对话", "继续回复", "我要回复", "回复一下"]
+        .iter().any(|phrase| trim_voice_trailing_punctuation(lower).trim() == *phrase)
+}
+
+fn parse_wechat_contact_switch(spoken: &str) -> Option<&str> {
+    const PREFIXES: [&str; 3] = ["微信切换到", "切换到联系人", "切换到好友"];
+    let trimmed = spoken.trim();
+    let (_, prefix) = PREFIXES.iter()
+        .find_map(|prefix| trimmed.starts_with(prefix).then_some((0, *prefix)))?;
+    let query = trimmed[prefix.len()..].trim()
+        .trim_end_matches("的聊天")
+        .trim_end_matches("聊天")
+        .trim_matches(|c: char| matches!(c, '。' | '！' | '？' | '，' | ',' | '!' | '?'));
+    if query.is_empty() || query.chars().count() > 80 { None } else { Some(query) }
 }
 
 fn excel_sheet_navigation_direction(spoken: &str) -> Option<bool> {
@@ -685,7 +712,8 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
             }
             // "切换到下一个标签" is browser navigation, not a request to
             // activate a desktop window whose title happens to contain that phrase.
-            if !is_browser_tab_navigation_command(&lower) {
+            if !is_browser_tab_navigation_command(&lower)
+                && parse_wechat_contact_switch(spoken).is_none() {
                 return window_inspection::manage_window("activate", Some(target));
             }
         }
@@ -1124,7 +1152,19 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 thread::sleep(Duration::from_millis(350));
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
             }
-            if let Some(query) = parse_wechat_contact_search(spoken) {
+            if is_wechat_read_message_command(&lower) {
+                let process_id = window_inspection::foreground_process_id()
+                    .ok_or_else(|| "无法确认微信活动窗口。".to_string())?;
+                if !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name) {
+                    return Err("微信没有处于前台，未读取聊天消息。".into());
+                }
+                let visible_text = ui_automation::read_visible_text_for_process(process_id, "微信")?;
+                if visible_text.trim().is_empty() {
+                    return Ok("当前微信版本没有通过 Windows 辅助功能接口公开聊天消息文字，VoicePilot 暂时无法可靠读取对方回复。消息仍显示在微信窗口中；你可以看屏幕后说“回复：……”继续对话。".into());
+                }
+                return Ok(format!("微信当前可读取的可见文字：\n{}", visible_text));
+            }
+            if let Some(query) = parse_wechat_contact_search(spoken).or_else(|| parse_wechat_contact_switch(spoken)) {
                 ensure_voice_command_not_cancelled(cancel_epoch)?;
                 wait_for_foreground_process(&["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"], "微信")?;
                 let process_id = window_inspection::foreground_process_id()
@@ -1231,7 +1271,7 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                         return Err("已提交微信搜索，但提交后活动窗口发生变化；请检查当前窗口。".into());
                     }
                     return Ok(format!(
-                        "{} 已向微信发送回车以执行搜索。由于此微信版本只向 UI Automation 暴露 Qt 主窗口，无法读取搜索结果，请确认屏幕显示正确联系人。",
+                        "{} 已向微信发送回车执行搜索。此版本无法通过 UI Automation 读取搜索结果；请在微信中确认并点击正确联系人，进入聊天窗口后再说“回复：消息内容”或“发消息：消息内容”。",
                         "搜索词已通过 Windows Unicode 键盘事件发送。".to_string()
                     ));
                 }
@@ -1308,10 +1348,22 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     rest.split("发消息").next().unwrap_or(rest)
                         .split("发送消息").next().unwrap_or(rest).trim()
                 })).unwrap_or("");
-            let raw_message = ["发消息", "发送消息", "说", "输入"]
+            let raw_message = ["发消息", "发送消息", "说", "输入", "回复"]
                 .iter().find_map(|marker| spoken.find(marker).map(|i| spoken[i + marker.len()..].trim()))
                 .unwrap_or("");
             let (message, send_requested) = split_explicit_send_suffix(raw_message);
+
+            // A named recipient must never be mistaken for the already-open chat.
+            // Search and open that contact first; only then use the current-chat composer.
+            if recipient.is_empty() && spoken.starts_with("给") {
+                if let Some(marker_index) = spoken.find("发消息").or_else(|| spoken.find("发送消息")) {
+                    let name = spoken["给".len()..marker_index].trim()
+                        .trim_end_matches("联系人").trim_end_matches("好友").trim();
+                    if !name.is_empty() && !["我", "他", "她", "对方", "当前联系人"].contains(&name) {
+                        return Err(format!("这条指令指定了联系人“{name}”。为避免发错人，请先说“微信搜索{name}”，在搜索结果中打开正确聊天，再说“发消息：内容”。"));
+                    }
+                }
+            }
 
             // Current-chat mode: the user has already opened the intended
             // conversation and the caret is in its message composer. Do not
@@ -1453,7 +1505,10 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 }
                 return Ok(format!("已为“{recipient}”填写微信消息草稿。需要发送时，请明确说“然后发送”。"));
             }
-            return Ok("已打开微信。你可以说“微信给联系人姓名发消息消息内容”，如需直接发送，在末尾加“然后发送”。".into());
+            if is_wechat_followup_prompt(&lower) {
+                return Ok("请先确认已打开正确联系人的聊天窗口，并让光标停在底部消息输入框，然后说“回复：你要发送的内容”；说“回复：内容，然后发送”可直接发送。".into());
+            }
+            return Ok("微信已在前台。你可以说“微信搜索联系人姓名”查找联系人；点击正确搜索结果进入聊天后，说“发消息：内容”或“回复：内容”。".into());
         }
 
         // Excel: launch workbook app and fill the active row with spoken values.
@@ -2239,6 +2294,25 @@ mod tests {
         assert_eq!(parse_wechat_current_chat_message("你好"), None);
         assert!(is_wechat_send_current_draft_command("发送"));
         assert!(!is_wechat_send_current_draft_command("发送消息：你好"));
+    }
+
+    #[test]
+    fn wechat_reply_and_send_commands_handle_asr_punctuation() {
+        assert_eq!(parse_wechat_current_chat_message("回复：好的，明天见。"), Some(("好的，明天见。", false)));
+        assert_eq!(parse_wechat_current_chat_message("继续对话：我已经到了，然后发送。"), Some(("我已经到了", true)));
+        assert_eq!(parse_wechat_current_chat_message("回消息：收到。"), Some(("收到。", false)));
+        assert!(is_wechat_message_intent("继续对话"));
+        assert!(is_wechat_send_current_draft_command("发送。"));
+        assert!(is_wechat_read_message_command("读一下对方回复"));
+        assert!(is_wechat_followup_prompt("继续对话。"));
+    }
+
+    #[test]
+    fn wechat_contact_switch_is_not_a_desktop_window_switch() {
+        assert_eq!(parse_wechat_contact_switch("微信切换到张三"), Some("张三"));
+        assert_eq!(parse_wechat_contact_switch("切换到联系人李四"), Some("李四"));
+        assert_eq!(parse_wechat_contact_switch("切换到好友产品讨论群"), Some("产品讨论群"));
+        assert_eq!(parse_wechat_contact_switch("切换到微信"), None);
     }
 
     #[test]
