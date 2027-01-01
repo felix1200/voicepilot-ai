@@ -23,6 +23,13 @@ fn voice_command_epoch_matches(start_epoch: u64, current_epoch: u64) -> bool {
     start_epoch == current_epoch
 }
 
+fn clipboard_formats_are_text_only(formats: &[u32]) -> bool {
+    // Windows may expose several interchangeable representations of the same
+    // plain-text clipboard item. These are safe to snapshot/restore as text.
+    // Any image, file-drop, HTML, RTF, or other registered format is rejected.
+    !formats.is_empty() && formats.iter().all(|format| matches!(*format, 1 | 7 | 13 | 16))
+}
+
 fn ensure_voice_command_not_cancelled(start_epoch: u64) -> Result<(), String> {
     if !voice_command_epoch_matches(start_epoch, VOICE_COMMAND_CANCEL_EPOCH.load(Ordering::SeqCst)) {
         Err("已收到停止指令，VoicePilot 已中止后续电脑操作。请检查当前软件中已完成的部分。".into())
@@ -846,21 +853,39 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
             expected_process_id: u32,
             cancel_epoch: u64,
         ) -> Result<String, String> {
-            // Preserve an empty clipboard or a plain-text-only clipboard.
-            // If multiple formats are present (for example HTML + text, images,
-            // or file lists), refuse to borrow it because restoring only text
-            // would destroy the other formats.
-            let previous_text = match clipboard_win::raw::count_formats() {
-                Some(0) => None,
-                Some(1) => Some(clipboard_win::get_clipboard_string().map_err(|_| {
-                    "剪贴板包含非文本内容；为避免破坏图片或文件，本次没有改动剪贴板。".to_string()
-                })?),
-                Some(_) => return Err(
-                    "剪贴板包含多种格式（可能包括富文本、图片或文件）；为保护原内容，本次没有改动剪贴板。".into()
-                ),
-                None => return Err(
-                    "无法确认当前剪贴板状态；为保护剪贴板，本次没有执行粘贴备用输入。".into()
-                ),
+            // Enumerate formats instead of rejecting by count: Windows commonly
+            // exposes CF_UNICODETEXT together with CF_TEXT/CF_LOCALE for one
+            // ordinary text item. Preserve those as text; reject any rich/media/file
+            // format because a text-only restore would lose the original payload.
+            let formats = {
+                use winapi::um::winuser::{CloseClipboard, EnumClipboardFormats, OpenClipboard};
+                if unsafe { OpenClipboard(std::ptr::null_mut()) } == 0 {
+                    return Err("无法读取剪贴板格式；为保护原内容，本次没有执行粘贴备用输入。".into());
+                }
+                let mut formats = Vec::new();
+                let mut current = 0u32;
+                loop {
+                    current = unsafe { EnumClipboardFormats(current) };
+                    if current == 0 { break; }
+                    formats.push(current);
+                }
+                unsafe { CloseClipboard(); }
+                formats
+            };
+            let previous_text = if formats.is_empty() {
+                if clipboard_win::raw::count_formats() == Some(0) {
+                    None
+                } else {
+                    return Err("无法完整枚举剪贴板格式；为保护原内容，本次没有执行粘贴备用输入。".into());
+                }
+            } else if clipboard_formats_are_text_only(&formats) {
+                Some(clipboard_win::get_clipboard_string().map_err(|_| {
+                    "剪贴板是文本格式，但无法读取原文本；为保护原内容，本次没有改动剪贴板。".to_string()
+                })?)
+            } else {
+                return Err(
+                    "剪贴板包含图片、文件、富文本或其他非纯文本格式；为保护原内容，本次没有改动剪贴板。".into()
+                );
             };
 
             ensure_voice_command_not_cancelled(cancel_epoch)?;
@@ -1233,9 +1258,21 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                     }
                     let paste = paste_text_preserving_clipboard(&mut enigo, query, process_id, cancel_epoch)?;
                     ensure_voice_command_not_cancelled(cancel_epoch)?;
+                    if window_inspection::foreground_process_id() != Some(process_id)
+                        || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name)
+                        || !window_inspection::foreground_gui_focus_matches_process(process_id) {
+                        return Err("搜索词已输入，但提交搜索前微信窗口或键盘焦点发生变化；没有发送回车。".into());
+                    }
+                    enigo.key(Key::Return, Direction::Click)
+                        .map_err(|e| format!("搜索词已输入，但提交微信搜索失败：{e}"))?;
+                    thread::sleep(Duration::from_millis(180));
+                    ensure_voice_command_not_cancelled(cancel_epoch)?;
+                    if window_inspection::foreground_process_id() != Some(process_id) {
+                        return Err("已提交微信搜索，但提交后活动窗口发生变化；请检查当前窗口。".into());
+                    }
                     return Ok(format!(
-                        "{} 由于此微信版本只向 UI Automation 暴露 Qt 主窗口，无法读取搜索框文字；请确认搜索框中已出现“{}”。未自动打开联系人。",
-                        paste, query
+                        "{} 已向微信发送回车以执行搜索。由于此微信版本只向 UI Automation 暴露 Qt 主窗口，无法读取搜索结果，请确认屏幕显示正确联系人。",
+                        paste
                     ));
                 }
                 shortcut(&mut enigo, Key::A)?;
@@ -1312,7 +1349,15 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 {
                     return Err("搜索词写入后微信活动窗口发生变化；请检查当前窗口，后续操作已停止。".into());
                 }
-                return Ok(format!("{write_result} 同名联系人不会自动打开，请确认后再选择。"));
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
+                enigo.key(Key::Return, Direction::Click)
+                    .map_err(|e| format!("搜索词已输入，但提交微信搜索失败：{e}"))?;
+                thread::sleep(Duration::from_millis(180));
+                ensure_voice_command_not_cancelled(cancel_epoch)?;
+                if window_inspection::foreground_process_id() != Some(process_id) {
+                    return Err("已提交微信搜索，但提交后活动窗口发生变化；请检查当前窗口。".into());
+                }
+                return Ok(format!("{write_result} 已发送回车执行微信搜索，请确认显示的联系人是否正确。"));
             }
             let recipient = ["给微信", "微信给", "给联系人", "发给"]
                 .iter().find_map(|marker| spoken.find(marker).map(|i| {
