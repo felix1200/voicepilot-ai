@@ -5,3 +5,5 @@ Run after current-chat pointer fallback fix.
 Run after exact WeChat search result activation and chat composer focus helpers.
 
 Run after the Qt-specific verified composer focus fallback.
+
+Run after tightening the WeChat title identity check.
