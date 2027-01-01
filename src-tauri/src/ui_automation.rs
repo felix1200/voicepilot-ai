@@ -542,10 +542,10 @@ pub fn verify_focused_excel_cell_value(_expected_process_id: u32, _expected_valu
 
 
 #[cfg(target_os = "windows")]
-fn read_visible_text_on_com_thread(expected_process_id: u32) -> Result<String, String> {
+fn read_visible_text_on_com_thread(expected_process_id: u32, app_label: &str) -> Result<String, String> {
     use uiautomation::{patterns::UITextPattern, UIAutomation};
     if expected_process_id == 0 || crate::window_inspection::foreground_process_id() != Some(expected_process_id) {
-        return Err("浏览器活动窗口已变化，未读取网页内容。".into());
+        return Err(format!("{app_label}活动窗口已变化，未读取可见文字。"));
     }
     let automation = UIAutomation::new()
         .map_err(|_| "Windows UI Automation could not be initialized.".to_string())?;
@@ -554,7 +554,7 @@ fn read_visible_text_on_com_thread(expected_process_id: u32) -> Result<String, S
         .depth(9)
         .timeout(1500)
         .find_all()
-        .map_err(|_| "无法读取浏览器可访问文本。".to_string())?;
+         .map_err(|_| format!("无法读取{app_label}可访问文本。"))?;
     let mut output = String::new();
     let mut seen = std::collections::HashSet::new();
     for element in elements.into_iter().take(80) {
@@ -580,18 +580,28 @@ fn read_visible_text_on_com_thread(expected_process_id: u32) -> Result<String, S
         if output.chars().count() >= 12000 { break; }
     }
     if crate::window_inspection::foreground_process_id() != Some(expected_process_id) {
-        return Err("读取网页内容期间浏览器活动窗口发生变化；已丢弃本次页面文本。".into());
+        return Err(format!("读取{app_label}文字期间活动窗口发生变化；已丢弃本次结果。"));
     }
     Ok(output)
 }
 
 #[cfg(target_os = "windows")]
-pub fn read_visible_text(expected_process_id: u32) -> Result<String, String> {
-    std::thread::spawn(move || read_visible_text_on_com_thread(expected_process_id))
+pub fn read_visible_text_for_process(expected_process_id: u32, app_label: &str) -> Result<String, String> {
+    let app_label = app_label.to_string();
+    std::thread::spawn(move || read_visible_text_on_com_thread(expected_process_id, &app_label))
         .join()
         .map_err(|_| "Windows UI Automation text worker thread stopped unexpectedly.".to_string())?
 }
 
+#[cfg(not(target_os = "windows"))]
+pub fn read_visible_text_for_process(_expected_process_id: u32, _app_label: &str) -> Result<String, String> {
+    Err("可见文字读取仅支持 Windows 桌面版。".into())
+}
+
+#[cfg(target_os = "windows")]
+pub fn read_visible_text(expected_process_id: u32) -> Result<String, String> {
+    read_visible_text_for_process(expected_process_id, "浏览器")
+}
 #[cfg(not(target_os = "windows"))]
 pub fn read_visible_text(_expected_process_id: u32) -> Result<String, String> {
     Err("网页可见文本读取仅支持 Windows 桌面版。".into())
