@@ -424,6 +424,27 @@ fn split_explicit_send_suffix(message: &str) -> (&str, bool) {
     }
 }
 
+fn is_wechat_message_intent(lower: &str) -> bool {
+    ["发消息", "发送消息", "发一条消息", "发送出去", "发送"]
+        .iter().any(|phrase| lower.contains(phrase))
+}
+
+fn parse_wechat_current_chat_message(spoken: &str) -> Option<(&str, bool)> {
+    let lower = spoken.to_lowercase();
+    let marker = ["发送消息", "发一条消息", "发消息"]
+        .iter()
+        .find(|marker| lower.contains(**marker))?;
+    let index = lower.find(marker)?;
+    let raw = spoken[index + marker.len()..].trim()
+        .trim_start_matches(|c: char| matches!(c, '：' | ':' | '，' | ',' | ' '));
+    let (message, send_requested) = split_explicit_send_suffix(raw);
+    if message.trim().is_empty() { None } else { Some((message.trim(), send_requested)) }
+}
+
+fn is_wechat_send_current_draft_command(lower: &str) -> bool {
+    matches!(lower.trim(), "发送" | "发送消息" | "把消息发出去" | "发出去" | "发送出去")
+}
+
 fn excel_sheet_navigation_direction(spoken: &str) -> Option<bool> {
     let lower = spoken.to_lowercase();
     // A sheet-name phrase inside an unrelated instruction (for example,
@@ -1084,7 +1105,14 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
         // WeChat: reuse the current WeChat window when it is already foregrounded.
         // Opening the protocol URL on every command can create/focus a second window
         // and needlessly delay commands that are already inside WeChat.
-        if lower.contains("微信") || lower.contains("wechat") {
+        let wechat_is_foreground = window_inspection::foreground_process_name()
+            .as_deref().is_some_and(is_wechat_process_name);
+        // When the user is already inside a WeChat chat, short message commands
+        // need not repeat the app name. Route them to WeChat only when it is
+        // actually the foreground process; never steal a generic "send" command.
+        if lower.contains("微信") || lower.contains("wechat")
+            || (wechat_is_foreground && (is_wechat_message_intent(&lower)
+                || is_wechat_send_current_draft_command(&lower))) {
             let wechat_is_foreground = window_inspection::foreground_process_name()
                 .as_deref().is_some_and(is_wechat_process_name);
             if !wechat_is_foreground {
@@ -1284,6 +1312,61 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
                 .iter().find_map(|marker| spoken.find(marker).map(|i| spoken[i + marker.len()..].trim()))
                 .unwrap_or("");
             let (message, send_requested) = split_explicit_send_suffix(raw_message);
+
+            // Current-chat mode: the user has already opened the intended
+            // conversation and the caret is in its message composer. Do not
+            // press Ctrl+F, re-search a recipient, or attempt app launching.
+            if recipient.is_empty() {
+                let current_message = parse_wechat_current_chat_message(spoken);
+                let send_draft = is_wechat_send_current_draft_command(&lower);
+                if current_message.is_some() || send_draft {
+                    wait_for_foreground_process(
+                        &["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"],
+                        "微信",
+                    )?;
+                    let process_id = window_inspection::foreground_process_id()
+                        .ok_or_else(|| "无法确认微信活动窗口的进程 ID。".to_string())?;
+                    let ensure_current_chat_focus = || -> Result<(), String> {
+                        if window_inspection::foreground_process_id() != Some(process_id)
+                            || !window_inspection::foreground_process_name().as_deref().is_some_and(is_wechat_process_name) {
+                            return Err("微信活动窗口已变化，未执行消息操作。".into());
+                        }
+                        let focused = ui_automation::inspect_focused_control()?.focused;
+                        let focused_process = window_inspection::process_name_for_id(focused.process_id);
+                        if !is_wechat_process_name(&focused_process)
+                            || !focused.is_enabled || !focused.has_keyboard_focus
+                            || focused.is_password || !is_supported_text_control_type(&focused.control_type)
+                            || ui_automation::is_wechat_search_control_summary(&focused) {
+                            return Err(format!(
+                                "当前焦点不是可确认的微信聊天文本输入框（控件：{} / {}）。请先点击聊天消息输入框，再重试。",
+                                focused.name, focused.control_type
+                            ));
+                        }
+                        Ok(())
+                    };
+                    ensure_voice_command_not_cancelled(cancel_epoch)?;
+                    ensure_current_chat_focus()?;
+                    if send_draft {
+                        enigo.key(Key::Return, Direction::Click)
+                            .map_err(|e| format!("无法发送当前微信草稿：{e}"))?;
+                        ensure_current_chat_focus()?;
+                        return Ok("已向当前微信聊天输入框发送回车。请确认消息已出现在聊天记录中。".into());
+                    }
+                    let (message, send_requested) = current_message.unwrap();
+                    send_unicode_text(message)
+                        .map_err(|e| format!("微信消息输入失败：{e}"))?;
+                    ensure_current_chat_focus()?;
+                    if send_requested {
+                        ensure_voice_command_not_cancelled(cancel_epoch)?;
+                        enigo.key(Key::Return, Direction::Click)
+                            .map_err(|e| format!("消息已输入，但发送回车失败：{e}"))?;
+                        ensure_current_chat_focus()?;
+                        return Ok("消息文字已输入，并已向当前微信聊天发送回车。请确认消息出现在聊天记录中。".into());
+                    }
+                    return Ok("消息已输入到当前微信聊天框，尚未发送。需要发送时请说“发送”。".into());
+                }
+            }
+
             if !recipient.is_empty() && !message.is_empty() {
                 wait_for_foreground_process(&["wechat.exe", "weixin.exe", "wechatappex.exe", "wechatapp.exe"], "微信")?;
                 let wechat_process_id = window_inspection::foreground_process_id()
@@ -2137,6 +2220,18 @@ mod tests {
         assert_eq!(split_explicit_send_suffix("请把文件发我并发送"), ("请把文件发我", true));
         assert_eq!(split_explicit_send_suffix("下午三点开会"), ("下午三点开会", false));
         assert_eq!(split_explicit_send_suffix("发送出去"), ("", true));
+    }
+
+    #[test]
+    fn current_wechat_chat_message_commands_are_parsed_without_recipient_name() {
+        assert!(is_wechat_message_intent("发消息你好"));
+        assert!(is_wechat_message_intent("发送消息：今晚七点见"));
+        assert_eq!(parse_wechat_current_chat_message("发消息：你好，明天见"), Some(("你好，明天见", false)));
+        assert_eq!(parse_wechat_current_chat_message("发送消息：今晚七点见然后发送"), Some(("今晚七点见", true)));
+        assert_eq!(parse_wechat_current_chat_message("给他发消息：我到了"), Some(("我到了", false)));
+        assert_eq!(parse_wechat_current_chat_message("你好"), None);
+        assert!(is_wechat_send_current_draft_command("发送"));
+        assert!(!is_wechat_send_current_draft_command("发送消息：你好"));
     }
 
     #[test]
