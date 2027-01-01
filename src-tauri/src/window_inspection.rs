@@ -368,8 +368,13 @@ pub fn window_title_identifies_contact(title: &str, recipient: &str) -> bool {
             .collect()
     };
     let expected = normalize(recipient);
-    let actual = normalize(title);
-    expected.chars().count() >= 2 && actual.contains(&expected)
+    // Match a complete title segment, not a substring: searching for "张三"
+    // must not accept a chat titled "张三丰 - 微信".
+    let exact_segment = title
+        .split(|character: char| matches!(character, '-' | '—' | '–' | '|' | '·'))
+        .map(normalize)
+        .any(|segment| segment == expected);
+    expected.chars().count() >= 2 && exact_segment
 }
 
 #[cfg(test)]
@@ -379,6 +384,7 @@ mod tests {
     #[test]
     fn chat_window_title_must_identify_the_requested_contact() {
         assert!(super::window_title_identifies_contact("张三 - 微信", "张三"));
+        assert!(!super::window_title_identifies_contact("张三丰 - 微信", "张三"));
         assert!(super::window_title_identifies_contact("WeChat - Alice", "Alice"));
         assert!(!super::window_title_identifies_contact("微信", "张三"));
         assert!(!super::window_title_identifies_contact("微信 - 搜索张三", "张三"));
