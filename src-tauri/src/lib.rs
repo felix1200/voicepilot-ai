@@ -1899,7 +1899,16 @@ fn contains_multiple_app_groups(transcript: &str) -> bool {
         ["powerpoint", "幻灯片"].as_slice(),
         ["outlook", "邮件客户端"].as_slice(),
     ];
-    let normalized = transcript.to_lowercase();
+    // Message bodies are user-authored content, not app-routing instructions.
+    // Do not classify a WeChat message that merely mentions "browser", "Excel",
+    // etc. as a cross-app workflow.
+    let message_markers = ["发送消息", "发一条消息", "发消息", "回复", "回消息", "继续对话"];
+    let command_end = message_markers.iter()
+        .filter_map(|marker| transcript.find(marker).map(|index| index + marker.len()))
+        .min()
+        .unwrap_or(transcript.len());
+    let command_context = &transcript[..command_end];
+    let normalized = command_context.to_lowercase();
     let mentions_multiple_apps =
         app_groups.iter().filter(|group| group.iter().any(|term| normalized.contains(term))).count() > 1;
     // Treat common transfer verbs as cross-app sequencing too. Users often
