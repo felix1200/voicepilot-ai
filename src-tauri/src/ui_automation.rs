@@ -587,10 +587,14 @@ fn read_visible_text_on_com_thread(expected_process_id: u32, app_label: &str) ->
 
 #[cfg(target_os = "windows")]
 pub fn read_visible_text_for_process(expected_process_id: u32, app_label: &str) -> Result<String, String> {
+    use std::{sync::mpsc, time::Duration};
     let app_label = app_label.to_string();
-    std::thread::spawn(move || read_visible_text_on_com_thread(expected_process_id, &app_label))
-        .join()
-        .map_err(|_| "Windows UI Automation text worker thread stopped unexpectedly.".to_string())?
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let _ = tx.send(read_visible_text_on_com_thread(expected_process_id, &app_label));
+    });
+    rx.recv_timeout(Duration::from_secs(4))
+        .map_err(|_| format!("读取{app_label}可见文字超时（4 秒）；未执行其他聊天操作。"))?
 }
 
 #[cfg(not(target_os = "windows"))]
