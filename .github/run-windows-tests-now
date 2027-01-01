@@ -1,2 +1,1 @@
-Run Windows Rust tests for the clipboard-free UTF-16 SendInput implementation used by WeChat search.
-Commit: 1c2a27dd305f2aefeb32aee06c38648d47509a61
+Run Windows Rust tests for Qt WeChat search and composer focus fallbacks.
