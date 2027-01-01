@@ -427,7 +427,9 @@ fn split_explicit_send_suffix(message: &str) -> (&str, bool) {
     // only for suffix detection; preserve punctuation in ordinary message text.
     let normalized = trim_voice_trailing_punctuation(message);
     if let Some(suffix) = SUFFIXES.iter().find(|suffix| normalized.ends_with(*suffix)) {
-        (normalized.strip_suffix(*suffix).unwrap_or(normalized).trim_end(), true)
+        let body = normalized.strip_suffix(*suffix).unwrap_or(normalized)
+            .trim_end_matches(|character: char| character.is_whitespace() || character == '，' || character == ',');
+        (body, true)
     } else {
         (message, false)
     }
@@ -500,6 +502,10 @@ fn parse_wechat_named_recipient(spoken: &str) -> Option<&str> {
 fn parse_wechat_contact_switch(spoken: &str) -> Option<&str> {
     const PREFIXES: [&str; 4] = ["微信切换到", "切换到微信联系人", "切换到联系人", "切换到好友"];
     let trimmed = spoken.trim();
+    let normalized = trimmed.to_lowercase();
+    if is_browser_tab_navigation_command(&normalized) {
+        return None;
+    }
     let prefix = PREFIXES.iter()
         .find(|prefix| trimmed.starts_with(**prefix))
         .copied()
