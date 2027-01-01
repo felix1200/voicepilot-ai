@@ -41,6 +41,10 @@ type TaskPlan = { summary: string; steps: { title: string; detail: string }[] };
 type AgentExecutionResult = { summary: string; completedActions: number; outcomes: { actionType: string; message: string; verified: boolean }[]; message: string };
 function shouldUseDesktopAgent(transcript: string): boolean {
   if (isCrossAppWorkflow(transcript)) return true;
+  // WeChat search/chat commands must stay on the deterministic native path.
+  // Sending a single-app conversation to the generic agent used to produce
+  // "暂不支持打开这个应用" instead of typing into the active chat composer.
+  if (/微信|wechat|发消息|发送消息|发一条消息|回复|回消息|继续对话|继续回复/i.test(transcript)) return false;
   if (/打开.{0,12}(?:浏览器|微信|excel|记事本|计算器|chrome|edge|word)|切换到.{0,12}(?:微信|excel|记事本|chrome|edge|word)|微信给|给微信|excel记录/i.test(transcript)) return false;
   // Basic pointer, scroll, click, typing and navigation commands have native
   // deterministic handlers in Rust. Reserve the agent for multi-step or
