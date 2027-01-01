@@ -665,8 +665,9 @@ fn complete_wechat_contact_search(process_id: u32, query: &str) -> Result<String
                 // This is deliberately limited to the "no accessible result"
                 // case; ambiguous UIA matches remain a hard stop.
                 if window_inspection::foreground_process_id() != Some(process_id)
-                    || !window_inspection::foreground_gui_focus_matches_process(process_id) {
-                    return Err(format!("微信没有通过 UI Automation 暴露联系人搜索结果（{uia_error}），且当前键盘焦点不再属于微信；未尝试键盘导航。"));
+                    || !window_inspection::foreground_gui_focus_matches_process(process_id)
+                    || !window_inspection::foreground_gui_caret_is_in_search_field(process_id) {
+                    return Err(format!("微信没有通过 UI Automation 暴露联系人搜索结果（{uia_error}），且无法确认键盘光标仍位于微信顶部搜索区域；未尝试方向键，避免误选聊天内容。"));
                 }
                 use enigo::{Enigo, Key, Keyboard, Settings, Direction};
                 let mut keyboard = Enigo::new(&Settings::default())
