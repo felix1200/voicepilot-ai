@@ -357,6 +357,10 @@ pub fn foreground_gui_caret_is_in_search_field(_expected_process_id: u32) -> boo
 /// Fail closed unless the foreground window title visibly identifies the requested
 /// contact. A one-character query is too ambiguous to use as identity evidence.
 pub fn window_title_identifies_contact(title: &str, recipient: &str) -> bool {
+    let lowered_title = title.to_ascii_lowercase();
+    if title.contains("搜索") || lowered_title.contains("search") {
+        return false;
+    }
     let normalize = |value: &str| -> String {
         value.chars()
             .filter(|character| character.is_alphanumeric())
@@ -377,6 +381,8 @@ mod tests {
         assert!(super::window_title_identifies_contact("张三 - 微信", "张三"));
         assert!(super::window_title_identifies_contact("WeChat - Alice", "Alice"));
         assert!(!super::window_title_identifies_contact("微信", "张三"));
+        assert!(!super::window_title_identifies_contact("微信 - 搜索张三", "张三"));
+        assert!(!super::window_title_identifies_contact("WeChat Search - Zhang San", "Zhang San"));
         assert!(!super::window_title_identifies_contact("李四 - 微信", "张三"));
         assert!(!super::window_title_identifies_contact("王 - 微信", "王"));
     }
