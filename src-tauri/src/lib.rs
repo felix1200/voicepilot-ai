@@ -755,7 +755,8 @@ fn execute_voice_command_blocking(transcript: String, cancel_epoch: u64) -> Resu
             // "切换到下一个标签" is browser navigation, not a request to
             // activate a desktop window whose title happens to contain that phrase.
             if !is_browser_tab_navigation_command(&lower)
-                && !(wechat_is_foreground_for_routing && parse_wechat_contact_switch(spoken).is_some()) {
+                && !((wechat_is_foreground_for_routing || lower.contains("微信") || lower.contains("wechat"))
+                    && parse_wechat_contact_switch(spoken).is_some()) {
                 return window_inspection::manage_window("activate", Some(target));
             }
         }
