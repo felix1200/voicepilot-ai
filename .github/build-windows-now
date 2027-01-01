@@ -1,3 +1,4 @@
-Build the Windows installer with the completed WeChat current-chat message routing and Qt-root focus fallback.
-Include commits b7bb0f233f427244ea54bd35774c0c632b294e0f, 574a9e3d18f275d70d13fb73a4e72466f77dfe9d, and 0bc5d291dacb732d0a27315e69df60bb46dad2aa.
-2026-12-31 final WeChat message-input build.
+Build the Windows installer after the full WeChat conversation-flow audit.
+Include latest main commit 36f9c7215670f5fceb1ca96a35611aa352198a67 and the preceding WeChat routing, Unicode input, Qt caret validation, accessible reply reading, and frontend native-routing fixes.
+Run the existing frontend build and Rust safety tests before packaging.
+2026-12-31 full WeChat workflow audit build.
